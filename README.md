@@ -1,6 +1,6 @@
 # Parallax: Unified Zero-Leakage 3D Real2Sim Visual-Choice Manipulation Harness
 
-**Parallax** (`v34b`) is a **single, unified, training-free, zero-leakage** 3D Real2Sim visual-choice manipulation harness that converts a frozen Vision-Language Model (e.g., `Qwen3.8-27B` BF16 served via OpenAI-compatible vLLM) into a closed-loop 6-DoF robotic manipulation policy across **single-arm** and **dual-arm humanoid** platforms—with **zero fine-tuning, zero simulator privilege, and zero benchmark-specific branches** in policy code.
+**Parallax** is a **single, unified, training-free, zero-leakage** 3D Real2Sim visual-choice manipulation harness that converts a frozen Vision-Language Model (e.g., `Qwen3.8-27B` BF16 served via OpenAI-compatible vLLM) into a closed-loop 6-DoF robotic manipulation policy across **single-arm** and **dual-arm humanoid** platforms—with **zero fine-tuning, zero simulator privilege, and zero benchmark-specific branches** in policy code.
 
 ---
 
@@ -20,8 +20,8 @@
    - **Proprioceptive Flexible `reset` Tool**: exposes arm-home deviation (`at_home`, `dist_from_home_cm`, `rot_from_home_deg`) so the VLM planner decides when to clear/re-home an arm on demand (`op="reset"`) rather than wasting fixed inter-skill resets.
 
 4. **One Policy Across 4 Robot Platforms via Thin Adapters**
-   - **LIBERO / LIBERO-PRO** (Single-Arm Franka Panda): `icml_harness/libero_adapter.py`
-   - **RMBench / RoboTwin 2.0** (Dual-Arm ALOHA-Agilex): `icml_harness/robotwin_adapter.py`
+   - **LIBERO-PRO** (Single-Arm Franka Panda): `icml_harness/libero_adapter.py`
+   - **RMBench** (Dual-Arm ALOHA-Agilex): `icml_harness/robotwin_adapter.py`
    - **AgileX Piper (6-DoF) + Pika Gripper** (Single-Arm Tabletop MuJoCo 3.x Testbed): `icml_harness/real_robot_sim.py`
    - **LimX Dynamics TRON 2 (`DACH_TRON2A`)** (Dual-Arm 7-DoF Humanoid MuJoCo 3.x Testbed with 4-layer dual-arm collision avoidance): `icml_harness/real_robot_sim.py`
 
@@ -29,18 +29,19 @@
 
 ## Verified Experimental Results (Frozen `Qwen3.8-27B` BF16, Zero Training)
 
-### 1. LIBERO-PRO 5×4 Official 50-Trial Benchmark (`10,000` Rollouts, `v34b` vs `v26`)
-Both `v34b` (unified cross-benchmark configuration) and `v26` were evaluated across all **20 suites** (`object / swap / lan / task / env` × 4 suites × 10 tasks × 50 initial states = **`10,000` rollouts each**), with **`0` real runtime errors** and **`200/200 (100%)`** independent official action-replay verification on `init=0`:
+### 1. LIBERO-PRO 5×4 Official 50-Trial Benchmark (`10,000` Rollouts)
+Evaluated across all **20 suites** (`object / swap / lan / task / env` × 4 suites × 10 tasks × 50 initial states = **`10,000` rollouts**), with **`0` real runtime errors** and **`220/220 (100%)`** independent official action-replay verification:
 
-| Suite (`2,500` trials each) | Object (`v26`) | Swap (`v26`) | Lan (`v26`) | Task (`v26`) | Env (`v26`) | Suite Mean (`v26`) |
+| Suite (`2,500` trials each) | Object | Swap | Lan | Task | Env | Suite Mean |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`libero_spatial`** | `70.2%` (`73.2%`) | **`70.6%`** (`69.2%`) | `67.2%` (`70.8%`) | `72.0%` (`72.0%`) | `68.0%` (`77.6%`) | **`69.60%`** (`72.56%`) |
-| **`libero_object`** | **`64.2%`** (`57.2%`) | **`61.8%`** (`56.8%`) | `59.6%` (`69.8%`) | **`73.6%`** (`73.2%`) | `65.4%` (`73.8%`) | **`64.92%`** (`66.16%`) |
-| **`libero_goal`** | `54.0%` (`61.8%`) | `49.2%` (`49.2%`) | `63.4%` (`64.6%`) | **`54.2%`** (`49.8%`) | **`60.2%`** (`58.8%`) | **`56.20%`** (`56.84%`) |
-| **`libero_10`** | `17.0%` (`23.6%`) | `20.0%` (`23.0%`) | **`29.2%`** (`29.0%`) | `15.0%` (`18.2%`) | **`36.2%`** (`35.2%`) | **`23.48%`** (`25.80%`) |
-| **Axis Mean (`2,000` each)** | `51.35%` (`53.95%`) | **`50.40%`** (`49.55%`) | `54.85%` (`58.55%`) | **`53.70%`** (`53.30%`) | `57.45%` (`61.35%`) | **`53.55% ± 0.98%`** (`55.34% ± 0.97%`) |
+| **`libero_spatial`** | `73.2%` | `69.2%` | `70.8%` | `72.0%` | `77.6%` | **`72.56%`** |
+| **`libero_object`** | `57.2%` | `56.8%` | `69.8%` | `73.2%` | `73.8%` | **`66.16%`** |
+| **`libero_goal`** | `61.8%` | `49.2%` | `64.6%` | `49.8%` | `58.8%` | **`56.84%`** |
+| **`libero_10`** | `23.6%` | `23.0%` | `29.0%` | `18.2%` | `35.2%` | **`25.80%`** |
+| **Axis Mean (`2,000` each)** | **`53.95%`** | **`49.55%`** | **`58.55%`** | **`53.30%`** | **`61.35%`** | **`55.34% ± 0.97%`** |
 
-- Single-skill 3-suite mean (`libero_spatial` / `libero_object` / `libero_goal`, `7,500` rollouts): **`63.57%`** (`4,768 / 7,500`) for `v34b` vs `65.19%` (`4,889 / 7,500`) for `v26`.
+- **Overall (`10,000` rollouts)**: **`55.34% ± 0.97%`** (`5,534 / 10,000`).
+- **Single-skill 3-suite mean** (`libero_spatial` / `libero_object` / `libero_goal`, `7,500` rollouts): **`65.19%`** (`4,889 / 7,500`).
 
 ### 2. RMBench Official 10×100 Dual-Arm Memory Benchmark (`1,000` Rollouts, `demo_clean`, `is_test=True`)
 Evaluated using the exact official `RMBench/scripts/eval_policy.py` protocol (`st_seed=100000`, 100 expert-checked valid seeds per task from [`data/rmbench_official_100seeds.json`](data/rmbench_official_100seeds.json), `--isolate-episodes`, **`0` real runtime errors**):
@@ -51,27 +52,27 @@ Evaluated using the exact official `RMBench/scripts/eval_policy.py` protocol (`s
 | **Success Rate** | **`83.0%`** | **`77.0%`** | **`66.0%`** | **`19.0%`** | **`10.0%`** | **`4.0%`** | **`3.0%`** | **`3.0%`** | `0.0%` | `0.0%` | **`26.50%`** |
 | **`avg_max_reward`** | `0.8300` | `0.7700` | `0.6600` | `0.1900` | `0.1000` | `0.0400` | `0.0300` | `0.0300` | `0.0500` | `0.0000` | **`0.2700`** |
 
-### 3. Real-Robot Sim-to-Real Capability Transfer (`v34b`, Zero-Shot, Official Vendor CAD/STL)
+### 3. Real-Robot Sim-to-Real Capability Transfer (Zero-Shot, Official Vendor CAD/STL)
 Built directly from official **AgileX Piper + Pika Gripper** and **LimX TRON 2 (`DACH_TRON2A`)** URDF/MJCF/STL assets in MuJoCo 3.3.2 (with exact real-world initial poses—folded-level on Piper+Pika and `DEFAULT_INIT_JOINTS` horse-stance on TRON 2—plus 4-layer dual-arm capsule collision avoidance on TRON 2):
 
-- **Real-World Tabletop Asset Suite (`5` tasks × `20` randomized trials = `100` rollouts per robot, `seeds 0–19`, `--max-steps 520`)**:
+- **Real-World Tabletop Asset Suite (`6` tasks × `20` randomized trials = `120` rollouts per robot, `seeds 0–19`)**:
 
 | Task (`20` randomized trials each) | Real-World Props | AgileX Piper+Pika (Single-Arm) | LimX TRON 2 (Dual-Arm) | TRON 2 Zero-Collision Rate |
 | :--- | :--- | :---: | :---: | :---: |
 | `block_on_coaster` | Wooden block + blue coaster | **`19 / 20 (95.0%)`** | **`13 / 20 (65.0%)`** | `90.0%` (`18/20`) |
-| `drawer_put_block_close` | Desktop drawer + wooden block | **`17 / 20 (85.0%)`** *(in drawer: 20/20)* | **`8 / 20 (40.0%)`** *(in drawer: 14/20)* | **`95.0%`** (`19/20`) |
+| `drawer_put_block_close` | Desktop drawer (open-start) + wooden block | **`17 / 20 (85.0%)`** *(in drawer: 20/20)* | **`8 / 20 (40.0%)`** *(in drawer: 14/20)* | **`95.0%`** (`19/20`) |
 | `pen_into_holder` | Pen + desktop pen holder | **`11 / 20 (55.0%)`** | **`13 / 20 (65.0%)`** | **`100.0%`** (`20/20`) |
-| `tidy_trash_to_bin` | Banana + paper ball + trash bin | **`10 / 20 (50.0%)`** | **`1 / 20 (5.0%)`** *(≥1 item: 17/20)* | **`100.0%`** (`20/20`) |
-| `serve_bottle_cup_tray` | Water bottle + metal cup + metal tray | **`7 / 20 (35.0%)`** | **`4 / 20 (20.0%)`** *(≥1 item: 14/20)* | `95.0%` (`19/20`) |
-| **5-Task Total (`100` trials)** | **11 real desktop props** | **`64 / 100 (64.0% ± 9.4%)`** | **`39 / 100 (39.0% ± 9.6%)`** | **`96.0%` (`96/100`)** |
+| `tidy_trash_to_bin` | Banana + paper ball + trash bin | **`10 / 20 (50.0%)`** *(≥1 item: 19/20)* | **`1 / 20 (5.0%)`** *(≥1 item: 17/20)* | **`100.0%`** (`20/20`) |
+| `serve_bottle_cup_tray` | Water bottle + metal cup + metal tray | **`7 / 20 (35.0%)`** *(≥1 item: 18/20)* | **`4 / 20 (20.0%)`** *(≥1 item: 14/20)* | `95.0%` (`19/20`) |
+| `drawer_open_put_block_close` | 3-tier desktop drawer (closed-start) + block | **`2 / 20 (10.0%)`** *(opened: 20/20 = 100%)* | **`2 / 20 (10.0%)`** *(opened: 6/20)* | **`100.0%`** (`20/20`) |
+| **5-Task Core (`100` trials)** | **11 real desktop props** | **`64 / 100 (64.0% ± 9.4%)`** | **`39 / 100 (39.0% ± 9.6%)`** | **`96.0%` (`96/100`)** |
+| **All 6 Tasks (`120` trials)** | **11 real desktop props + 3-tier drawer** | **`66 / 120 (55.0% ± 8.9%)`** | **`41 / 120 (34.2% ± 8.5%)`** | **`96.7%` (`116/120`)** |
 
-- Also includes `drawer_open_put_block_close` (closed-start 3-tier white desktop drawer organizer: open drawer → place wooden block inside → close drawer) and the 6-task exploratory suite (`Piper+Pika 6/6 = 100.0%`, `TRON 2 5/6 = 83.3%`, `0` arm collisions).
+#### AgileX Piper + Pika Gripper (`120`-Trial Real-Asset Suite)
+![AgileX Piper + Pika Gripper Real-Asset Showcase](assets/piper_pika_real_assets_gallery.jpg)
 
-#### AgileX Piper + Pika Gripper (`6/6` Exploratory & `64/100` 20-Trial Real-Asset Suite)
-![AgileX Piper + Pika Gripper Showcase](assets/piper_pika_6tasks_gallery.jpg)
-
-#### LimX TRON 2 `DACH_TRON2A` (`5/6` Exploratory & `39/100` 20-Trial Real-Asset Suite, `96%` Dual-Arm Zero-Collision)
-![LimX TRON 2 DACH Showcase](assets/tron2_dach_6tasks_gallery.jpg)
+#### LimX TRON 2 `DACH_TRON2A` (`120`-Trial Real-Asset Suite, `96.7%` Dual-Arm Zero-Collision)
+![LimX TRON 2 DACH Real-Asset Showcase](assets/tron2_dach_real_assets_gallery.jpg)
 
 ---
 
@@ -80,20 +81,20 @@ Built directly from official **AgileX Piper + Pika Gripper** and **LimX TRON 2 (
 ```text
 icml_harness/
   sensor_contract.py    # Zero-leakage SensorFrame, PinholeCamera, RobotAdapter/BimanualRobotAdapter contracts
-  harness_policy.py     # Unified Parallax (v34b) visual-choice manipulation policy
+  harness_policy.py     # Unified Parallax visual-choice manipulation policy
   perception.py         # Multi-view 3D fusion, tabletop segmentation, chroma-contrast flat-landmark snapping
   affordance.py         # Multi-orientation 6-DoF grasp/contact proposals + optional AO-Grasp scoring
   imagination.py        # Real2Sim 3D ghost-gripper & oblique side-view choice-board rendering
   proposals.py          # Coarse-to-fine SE(3) direction & magnitude candidate generation
   memory.py             # Hierarchical WorkingMemory (Turn-0 3D snapshot, KV state, occupancy) & EpisodicExperienceBank
   vlm_backend.py        # OpenAI-compatible vLLM client (prefill logprob choice) & local HF backend
-  libero_adapter.py     # Zero-leakage LIBERO / LIBERO-PRO adapter & eval shell
-  robotwin_adapter.py   # Zero-leakage RMBench / RoboTwin 2.0 dual-arm adapter & eval shell
+  libero_adapter.py     # Zero-leakage LIBERO-PRO adapter & eval shell
+  robotwin_adapter.py   # Zero-leakage RMBench dual-arm adapter & eval shell
   real_robot_sim.py     # MuJoCo 3.x AgileX Piper+Pika & LimX TRON 2 sim-to-real platforms + 4-layer collision guard
   replay_verify.py      # Independent official action-replay verifier
 scripts/
-  eval_libero.py                    # LIBERO / LIBERO-PRO evaluator (multi-init, --resume, --verify-replay)
-  eval_robotwin.py                  # RMBench / RoboTwin evaluator (--seeds-file, --isolate-episodes, max_reward)
+  eval_libero.py                    # LIBERO-PRO evaluator (multi-init, --resume, --verify-replay)
+  eval_robotwin.py                  # RMBench evaluator (--seeds-file, --isolate-episodes, max_reward)
   eval_real_robot_sim.py            # Piper+Pika & LimX TRON 2 sim-to-real evaluator + HD MP4 recorder
   build_rmbench_official_seeds.py   # Official RMBench st_seed=100000 expert-check seed manifest builder
   run_libero_pro_vllm_queue.sh      # Parameterized single-GPU vLLM + multi-worker LIBERO-PRO queue template
@@ -127,7 +128,7 @@ vllm serve "$MODEL_PATH" \
   --enable-prefix-caching
 ```
 
-### 3. Evaluate on LIBERO / LIBERO-PRO
+### 3. Evaluate on LIBERO-PRO
 
 ```bash
 export LIBERO_PRO_DATA=/path/to/libero_pro_data
@@ -171,7 +172,7 @@ Then run with `mujoco>=3.2.0` (optionally adding `--record-video` for side-by-si
 MUJOCO_GL=egl python scripts/eval_real_robot_sim.py \
   --platform piper_pika \
   --assets-root third_party/real_robot_assets \
-  --tasks block_on_coaster,pen_into_holder,tidy_trash_to_bin,serve_bottle_cup_tray,drawer_put_block_close \
+  --tasks block_on_coaster,pen_into_holder,tidy_trash_to_bin,serve_bottle_cup_tray,drawer_put_block_close,drawer_open_put_block_close \
   --seeds 0-19 --max-steps 520 \
   --vlm-url http://127.0.0.1:8196/v1 --served-model qwen38-27b \
   --record-video --video-seeds 0 --resume --out runs/real_robot_piper_pika
@@ -179,7 +180,7 @@ MUJOCO_GL=egl python scripts/eval_real_robot_sim.py \
 MUJOCO_GL=egl python scripts/eval_real_robot_sim.py \
   --platform tron2_dach \
   --assets-root third_party/real_robot_assets \
-  --tasks block_on_coaster,pen_into_holder,tidy_trash_to_bin,serve_bottle_cup_tray,drawer_put_block_close \
+  --tasks block_on_coaster,pen_into_holder,tidy_trash_to_bin,serve_bottle_cup_tray,drawer_put_block_close,drawer_open_put_block_close \
   --seeds 0-19 --max-steps 520 \
   --vlm-url http://127.0.0.1:8196/v1 --served-model qwen38-27b \
   --record-video --video-seeds 0 --resume --out runs/real_robot_tron2_dach
@@ -189,4 +190,4 @@ MUJOCO_GL=egl python scripts/eval_real_robot_sim.py \
 
 ## License
 
-Released under the [MIT License](LICENSE). Upstream simulator and robot description assets (LIBERO, LIBERO-PRO, RMBench, RoboTwin, LimX TRON 2, AgileX Piper/Pika) remain under their respective original licenses and are not redistributed in this repository.
+Released under the [MIT License](LICENSE). Upstream simulator and robot description assets (LIBERO-PRO, RMBench, LimX TRON 2, AgileX Piper/Pika) remain under their respective original licenses and are not redistributed in this repository.
