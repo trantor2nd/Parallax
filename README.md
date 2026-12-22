@@ -29,34 +29,48 @@
 
 ## Verified Experimental Results (Frozen `Qwen3.8-27B` BF16, Zero Training)
 
-### 1. LIBERO-PRO 5×4 Official 50-Trial Benchmark (`10,000` Rollouts, `v26` Baseline & `v34b` Upgrade)
-- **Official 5×4 50-Trial (`v26`, `object / swap / lan / task / env` × 4 suites × 10 tasks × 50 inits = 10,000 rollouts)**:
-  - Overall Success Rate: **`55.34% ± 0.97%`** (`5,534 / 10,000`, single-skill suites: **`65.19%`**, `4,889 / 7,500`), zero real runtime errors, `220/220` action replay verified.
-- **`libero_10` Long-Horizon Progression (`5×1`, 50 tasks, `init=0`, 100% Replay Verified)**:
+### 1. LIBERO-PRO 5×4 Official 50-Trial Benchmark (`10,000` Rollouts, `v34b` vs `v26`)
+Both `v34b` (unified cross-benchmark configuration) and `v26` were evaluated across all **20 suites** (`object / swap / lan / task / env` × 4 suites × 10 tasks × 50 initial states = **`10,000` rollouts each**), with **`0` real runtime errors** and **`200/200 (100%)`** independent official action-replay verification on `init=0`:
 
-| Version | Key Addition | `libero_10` 5×1 SR |
-| --- | --- | :---: |
-| `v26` | Base Real2Sim-3D Visual-Choice Harness | `12 / 50 (24.0%)` |
-| `v29` | Rigid inter-skill reset + keyframe multi-turn | `14 / 50 (28.0%)` |
-| **`v34b` (Latest)** | **Enhanced memory + flexible VLM `reset` tool + flat-landmark snapping** | **`15 / 50 (30.0%)`** |
+| Suite (`2,500` trials each) | Object (`v26`) | Swap (`v26`) | Lan (`v26`) | Task (`v26`) | Env (`v26`) | Suite Mean (`v26`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`libero_spatial`** | `70.2%` (`73.2%`) | **`70.6%`** (`69.2%`) | `67.2%` (`70.8%`) | `72.0%` (`72.0%`) | `68.0%` (`77.6%`) | **`69.60%`** (`72.56%`) |
+| **`libero_object`** | **`64.2%`** (`57.2%`) | **`61.8%`** (`56.8%`) | `59.6%` (`69.8%`) | **`73.6%`** (`73.2%`) | `65.4%` (`73.8%`) | **`64.92%`** (`66.16%`) |
+| **`libero_goal`** | `54.0%` (`61.8%`) | `49.2%` (`49.2%`) | `63.4%` (`64.6%`) | **`54.2%`** (`49.8%`) | **`60.2%`** (`58.8%`) | **`56.20%`** (`56.84%`) |
+| **`libero_10`** | `17.0%` (`23.6%`) | `20.0%` (`23.0%`) | **`29.2%`** (`29.0%`) | `15.0%` (`18.2%`) | **`36.2%`** (`35.2%`) | **`23.48%`** (`25.80%`) |
+| **Axis Mean (`2,000` each)** | `51.35%` (`53.95%`) | **`50.40%`** (`49.55%`) | `54.85%` (`58.55%`) | **`53.70%`** (`53.30%`) | `57.45%` (`61.35%`) | **`53.55% ± 0.98%`** (`55.34% ± 0.97%`) |
 
-### 2. RMBench Dual-Arm Memory Benchmark (`demo_clean`, `is_test=True`)
-- **10-Task × 3-Seed Progression (`30` rollouts, identical zero-leakage codebase)**:
-  - `v28` baseline: `6 / 30 (20.0%)` → `v31`: `7 / 30 (23.3%)` → **`v34b`: `9 / 30 (30.0%)`** (`+10.0 pp`).
-- Reproducible official `10×100` expert-checked test seed manifest (`st_seed=100000`, replicating `RMBench/scripts/eval_policy.py`) is included at [`data/rmbench_official_100seeds.json`](data/rmbench_official_100seeds.json).
+- Single-skill 3-suite mean (`libero_spatial` / `libero_object` / `libero_goal`, `7,500` rollouts): **`63.57%`** (`4,768 / 7,500`) for `v34b` vs `65.19%` (`4,889 / 7,500`) for `v26`.
+
+### 2. RMBench Official 10×100 Dual-Arm Memory Benchmark (`1,000` Rollouts, `demo_clean`, `is_test=True`)
+Evaluated using the exact official `RMBench/scripts/eval_policy.py` protocol (`st_seed=100000`, 100 expert-checked valid seeds per task from [`data/rmbench_official_100seeds.json`](data/rmbench_official_100seeds.json), `--isolate-episodes`, **`0` real runtime errors**):
+- **Overall Success Rate**: **`26.50% ± 2.74%`** (`265 / 1,000`) | **Official `avg_max_reward`**: **`0.2700`** | **Non-Zero Tasks**: **`8 / 10`**
+
+| Task (`100` official seeds each) | `put_back_block` | `press_button` | `observe_and_pickup` | `rearrange_blocks` | `battery_try` | `blocks_ranking_try` | `place_block_mat` | `swap_blocks` | `cover_blocks` | `swap_T` | **Overall** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Success Rate** | **`83.0%`** | **`77.0%`** | **`66.0%`** | **`19.0%`** | **`10.0%`** | **`4.0%`** | **`3.0%`** | **`3.0%`** | `0.0%` | `0.0%` | **`26.50%`** |
+| **`avg_max_reward`** | `0.8300` | `0.7700` | `0.6600` | `0.1900` | `0.1000` | `0.0400` | `0.0300` | `0.0300` | `0.0500` | `0.0000` | **`0.2700`** |
 
 ### 3. Real-Robot Sim-to-Real Capability Transfer (`v34b`, Zero-Shot, Official Vendor CAD/STL)
-Built directly from official **AgileX Piper + Pika Gripper** and **LimX TRON 2 (`DACH_TRON2A`)** URDF/MJCF/STL assets in MuJoCo 3.3.2 (with exact real-world initial poses and 4-layer dual-arm capsule collision avoidance on TRON 2):
+Built directly from official **AgileX Piper + Pika Gripper** and **LimX TRON 2 (`DACH_TRON2A`)** URDF/MJCF/STL assets in MuJoCo 3.3.2 (with exact real-world initial poses—folded-level on Piper+Pika and `DEFAULT_INIT_JOINTS` horse-stance on TRON 2—plus 4-layer dual-arm capsule collision avoidance on TRON 2):
 
-| Platform | Real-World Init Pose & Safety | Tasks Passed | Highlights |
-| --- | --- | :---: | --- |
-| **AgileX Piper + Pika Gripper** (6-DoF + 96 mm jaw) | Compact folded-level standby + Pika wrist RGB-D + 3rd-person D435 | **`6 / 6 (100.0%)`** | Banana→bin, cube→plate, glasses case→plate, block stacking, button press, 2-item tidy |
-| **LimX TRON 2 `DACH_TRON2A`** (Dual 7-DoF + D455 head + dual wrist) | Exact real-world `DEFAULT_INIT_JOINTS` horse-stance standby + **0 arm-arm collisions** (`arm_col=0` hard gate) | **`5 / 6 (83.3%)`** | Single-arm pick/place, cross-arm `push[R] → pick&place[L]`, dual-arm `bimanual_tidy_to_bin` (`col=0`, `min_clr=3.7 cm`), vertical stacking |
+- **Real-World Tabletop Asset Suite (`5` tasks × `20` randomized trials = `100` rollouts per robot, `seeds 0–19`, `--max-steps 520`)**:
 
-#### AgileX Piper + Pika Gripper (`6/6 = 100.0%` Zero-Shot)
+| Task (`20` randomized trials each) | Real-World Props | AgileX Piper+Pika (Single-Arm) | LimX TRON 2 (Dual-Arm) | TRON 2 Zero-Collision Rate |
+| :--- | :--- | :---: | :---: | :---: |
+| `block_on_coaster` | Wooden block + blue coaster | **`19 / 20 (95.0%)`** | **`13 / 20 (65.0%)`** | `90.0%` (`18/20`) |
+| `drawer_put_block_close` | Desktop drawer + wooden block | **`17 / 20 (85.0%)`** *(in drawer: 20/20)* | **`8 / 20 (40.0%)`** *(in drawer: 14/20)* | **`95.0%`** (`19/20`) |
+| `pen_into_holder` | Pen + desktop pen holder | **`11 / 20 (55.0%)`** | **`13 / 20 (65.0%)`** | **`100.0%`** (`20/20`) |
+| `tidy_trash_to_bin` | Banana + paper ball + trash bin | **`10 / 20 (50.0%)`** | **`1 / 20 (5.0%)`** *(≥1 item: 17/20)* | **`100.0%`** (`20/20`) |
+| `serve_bottle_cup_tray` | Water bottle + metal cup + metal tray | **`7 / 20 (35.0%)`** | **`4 / 20 (20.0%)`** *(≥1 item: 14/20)* | `95.0%` (`19/20`) |
+| **5-Task Total (`100` trials)** | **11 real desktop props** | **`64 / 100 (64.0% ± 9.4%)`** | **`39 / 100 (39.0% ± 9.6%)`** | **`96.0%` (`96/100`)** |
+
+- Also includes `drawer_open_put_block_close` (closed-start 3-tier white desktop drawer organizer: open drawer → place wooden block inside → close drawer) and the 6-task exploratory suite (`Piper+Pika 6/6 = 100.0%`, `TRON 2 5/6 = 83.3%`, `0` arm collisions).
+
+#### AgileX Piper + Pika Gripper (`6/6` Exploratory & `64/100` 20-Trial Real-Asset Suite)
 ![AgileX Piper + Pika Gripper Showcase](assets/piper_pika_6tasks_gallery.jpg)
 
-#### LimX TRON 2 `DACH_TRON2A` (`5/6 = 83.3%` Zero-Shot, Dual-Arm Zero-Collision Guard)
+#### LimX TRON 2 `DACH_TRON2A` (`5/6` Exploratory & `39/100` 20-Trial Real-Asset Suite, `96%` Dual-Arm Zero-Collision)
 ![LimX TRON 2 DACH Showcase](assets/tron2_dach_6tasks_gallery.jpg)
 
 ---
@@ -157,16 +171,18 @@ Then run with `mujoco>=3.2.0` (optionally adding `--record-video` for side-by-si
 MUJOCO_GL=egl python scripts/eval_real_robot_sim.py \
   --platform piper_pika \
   --assets-root third_party/real_robot_assets \
-  --tasks all --seeds 0 --max-steps 600 \
+  --tasks block_on_coaster,pen_into_holder,tidy_trash_to_bin,serve_bottle_cup_tray,drawer_put_block_close \
+  --seeds 0-19 --max-steps 520 \
   --vlm-url http://127.0.0.1:8196/v1 --served-model qwen38-27b \
-  --record-video --out runs/real_robot_piper_pika
+  --record-video --video-seeds 0 --resume --out runs/real_robot_piper_pika
 
 MUJOCO_GL=egl python scripts/eval_real_robot_sim.py \
   --platform tron2_dach \
   --assets-root third_party/real_robot_assets \
-  --tasks all --seeds 0 --max-steps 650 \
+  --tasks block_on_coaster,pen_into_holder,tidy_trash_to_bin,serve_bottle_cup_tray,drawer_put_block_close \
+  --seeds 0-19 --max-steps 520 \
   --vlm-url http://127.0.0.1:8196/v1 --served-model qwen38-27b \
-  --record-video --out runs/real_robot_tron2_dach
+  --record-video --video-seeds 0 --resume --out runs/real_robot_tron2_dach
 ```
 
 ---

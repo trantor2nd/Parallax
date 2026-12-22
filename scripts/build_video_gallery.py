@@ -151,4 +151,6 @@ render();
 
 
 if __name__ == "__main__":
-    build_gallery(Path(r"f:\gemini_prj\ICL_harness\results\videos"))
+    import sys
+
+    build_gallery(Path(sys.argv[1]) if len(sys.argv) > 1 else Path("results/videos"))

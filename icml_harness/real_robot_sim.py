@@ -33,7 +33,7 @@ TABLE_Z = 0.78
 @dataclass(frozen=True)
 class PropSpec:
     name: str
-    kind: str  # banana | dustbin | plate | glasses_box | block | ball | button
+    kind: str  # banana | dustbin | plate | glasses_box | block | ball | button | wooden_block | coaster | pen | pen_holder | paper_ball | metal_cup | water_bottle | metal_tray | drawer
     pos: tuple[float, float]
     rgba: tuple[float, float, float, float]
     yaw_deg: float = 0.0
@@ -51,6 +51,87 @@ class RealRobotTaskSpec:
 
 
 PIPER_PIKA_TASKS: dict[str, RealRobotTaskSpec] = {
+    # === 4-Task Real-World Purchased-Asset Benchmark (20-trial eval suite) ===
+    "block_on_coaster": RealRobotTaskSpec(
+        platform="piper_pika",
+        task_name="block_on_coaster",
+        instruction="Pick up the wooden block and place it onto the blue coaster.",
+        props=(
+            PropSpec("wooden_block", "wooden_block", (0.03, 0.11), (0.82, 0.68, 0.48, 1.0), yaw_deg=12.0),
+            PropSpec("coaster", "coaster", (0.10, -0.11), (0.14, 0.24, 0.50, 1.0)),
+        ),
+        check_kind="on_coaster",
+        check_args={"pairs": [("wooden_block", "coaster")], "tol_xy": 0.068},
+    ),
+    "pen_into_holder": RealRobotTaskSpec(
+        platform="piper_pika",
+        task_name="pen_into_holder",
+        instruction="Pick up the blue pen and put it into the black pen holder.",
+        props=(
+            PropSpec("pen", "pen", (0.03, 0.12), (0.14, 0.34, 0.72, 1.0), yaw_deg=14.0),
+            PropSpec("pen_holder", "pen_holder", (0.10, -0.12), (0.14, 0.16, 0.19, 1.0)),
+        ),
+        check_kind="in_holder",
+        check_args={"items": ["pen"], "holder": "pen_holder"},
+    ),
+    "tidy_trash_to_bin": RealRobotTaskSpec(
+        platform="piper_pika",
+        task_name="tidy_trash_to_bin",
+        instruction="Put both the yellow banana and the white paper ball into the dark trash bin.",
+        props=(
+            PropSpec("banana", "banana", (0.01, 0.14), (0.95, 0.82, 0.12, 1.0), yaw_deg=12.0),
+            PropSpec("paper_ball", "paper_ball", (0.14, 0.09), (0.95, 0.94, 0.90, 1.0)),
+            PropSpec("dustbin", "dustbin", (0.09, -0.14), (0.22, 0.28, 0.36, 1.0)),
+        ),
+        check_kind="in_bin",
+        check_args={"items": ["banana", "paper_ball"], "bin": "dustbin"},
+    ),
+    "serve_bottle_cup_tray": RealRobotTaskSpec(
+        platform="piper_pika",
+        task_name="serve_bottle_cup_tray",
+        instruction="Put both the blue water bottle and the silver metal cup onto the silver metal tray.",
+        props=(
+            PropSpec("water_bottle", "water_bottle", (0.02, 0.15), (0.32, 0.64, 0.90, 1.0)),
+            PropSpec("metal_cup", "metal_cup", (0.15, 0.11), (0.64, 0.68, 0.73, 1.0)),
+            PropSpec("metal_tray", "metal_tray", (0.09, -0.13), (0.56, 0.59, 0.64, 1.0)),
+        ),
+        check_kind="on_tray",
+        check_args={"items": ["water_bottle", "metal_cup"], "tray": "metal_tray"},
+    ),
+    "drawer_open_put_block_close": RealRobotTaskSpec(
+        platform="piper_pika",
+        task_name="drawer_open_put_block_close",
+        instruction="Open the white drawer, put the wooden block inside the drawer, and close the drawer.",
+        props=(
+            PropSpec("drawer", "drawer_closed_cabinet", (0.24, 0.06), (0.95, 0.95, 0.93, 1.0), yaw_deg=-170.0),
+            PropSpec("wooden_block", "wooden_block", (0.06, -0.14), (0.82, 0.68, 0.48, 1.0), yaw_deg=10.0),
+        ),
+        check_kind="open_put_close_drawer",
+        check_args={"item": "wooden_block", "drawer": "drawer"},
+    ),
+    "drawer_put_block_close": RealRobotTaskSpec(
+        platform="piper_pika",
+        task_name="drawer_put_block_close",
+        instruction="Pick up the wooden block, put it inside the open drawer, and push the drawer closed.",
+        props=(
+            PropSpec("drawer", "drawer_cabinet", (0.04, 0.17), (0.95, 0.95, 0.93, 1.0), yaw_deg=-90.0),
+            PropSpec("wooden_block", "wooden_block", (0.11, -0.14), (0.82, 0.68, 0.48, 1.0), yaw_deg=10.0),
+        ),
+        check_kind="block_in_closed_drawer",
+        check_args={"item": "wooden_block", "drawer": "drawer"},
+    ),
+    "drawer_store_block": RealRobotTaskSpec(
+        platform="piper_pika",
+        task_name="drawer_store_block",
+        instruction="Open the white drawer, then pick up the wooden block and put it inside the open drawer.",
+        props=(
+            PropSpec("drawer", "drawer", (0.14, -0.10), (0.95, 0.95, 0.93, 1.0)),
+            PropSpec("wooden_block", "wooden_block", (0.02, 0.12), (0.82, 0.68, 0.48, 1.0), yaw_deg=8.0),
+        ),
+        check_kind="in_drawer",
+        check_args={"item": "wooden_block", "drawer": "drawer"},
+    ),
+    # === Legacy 6-Task Exploratory Suite ===
     "pick_banana_to_dustbin": RealRobotTaskSpec(
         platform="piper_pika",
         task_name="pick_banana_to_dustbin",
@@ -121,6 +202,87 @@ PIPER_PIKA_TASKS: dict[str, RealRobotTaskSpec] = {
 
 
 TRON2_DACH_TASKS: dict[str, RealRobotTaskSpec] = {
+    # === 4-Task Real-World Purchased-Asset Benchmark (20-trial eval suite) ===
+    "block_on_coaster": RealRobotTaskSpec(
+        platform="tron2_dach",
+        task_name="block_on_coaster",
+        instruction="Pick up the wooden block and place it onto the blue coaster.",
+        props=(
+            PropSpec("wooden_block", "wooden_block", (0.40, 0.15), (0.82, 0.68, 0.48, 1.0), yaw_deg=12.0),
+            PropSpec("coaster", "coaster", (0.43, -0.09), (0.14, 0.24, 0.50, 1.0)),
+        ),
+        check_kind="on_coaster",
+        check_args={"pairs": [("wooden_block", "coaster")], "tol_xy": 0.068},
+    ),
+    "pen_into_holder": RealRobotTaskSpec(
+        platform="tron2_dach",
+        task_name="pen_into_holder",
+        instruction="Pick up the blue pen and put it into the black pen holder.",
+        props=(
+            PropSpec("pen", "pen", (0.40, -0.15), (0.14, 0.34, 0.72, 1.0), yaw_deg=-14.0),
+            PropSpec("pen_holder", "pen_holder", (0.43, 0.09), (0.14, 0.16, 0.19, 1.0)),
+        ),
+        check_kind="in_holder",
+        check_args={"items": ["pen"], "holder": "pen_holder"},
+    ),
+    "tidy_trash_to_bin": RealRobotTaskSpec(
+        platform="tron2_dach",
+        task_name="tidy_trash_to_bin",
+        instruction="Put both the yellow banana on the left and the white paper ball on the right into the dark trash bin in the center.",
+        props=(
+            PropSpec("banana", "banana", (0.50, 0.16), (0.95, 0.82, 0.12, 1.0), yaw_deg=18.0),
+            PropSpec("paper_ball", "paper_ball", (0.50, -0.16), (0.95, 0.94, 0.90, 1.0)),
+            PropSpec("dustbin", "dustbin", (0.40, 0.00), (0.22, 0.28, 0.36, 1.0)),
+        ),
+        check_kind="in_bin",
+        check_args={"items": ["banana", "paper_ball"], "bin": "dustbin"},
+    ),
+    "serve_bottle_cup_tray": RealRobotTaskSpec(
+        platform="tron2_dach",
+        task_name="serve_bottle_cup_tray",
+        instruction="Put both the blue water bottle on the left and the silver metal cup on the right onto the silver metal tray in the center.",
+        props=(
+            PropSpec("water_bottle", "water_bottle", (0.53, 0.16), (0.32, 0.64, 0.90, 1.0)),
+            PropSpec("metal_cup", "metal_cup", (0.53, -0.16), (0.64, 0.68, 0.73, 1.0)),
+            PropSpec("metal_tray", "metal_tray", (0.40, 0.00), (0.56, 0.59, 0.64, 1.0)),
+        ),
+        check_kind="on_tray",
+        check_args={"items": ["water_bottle", "metal_cup"], "tray": "metal_tray"},
+    ),
+    "drawer_open_put_block_close": RealRobotTaskSpec(
+        platform="tron2_dach",
+        task_name="drawer_open_put_block_close",
+        instruction="Open the white drawer, put the wooden block inside the drawer, and close the drawer.",
+        props=(
+            PropSpec("drawer", "drawer_closed_cabinet", (0.55, 0.13), (0.95, 0.95, 0.93, 1.0), yaw_deg=-155.0),
+            PropSpec("wooden_block", "wooden_block", (0.41, -0.15), (0.82, 0.68, 0.48, 1.0), yaw_deg=-10.0),
+        ),
+        check_kind="open_put_close_drawer",
+        check_args={"item": "wooden_block", "drawer": "drawer"},
+    ),
+    "drawer_put_block_close": RealRobotTaskSpec(
+        platform="tron2_dach",
+        task_name="drawer_put_block_close",
+        instruction="Pick up the wooden block, put it inside the open drawer, and push the drawer closed.",
+        props=(
+            PropSpec("drawer", "drawer_cabinet", (0.54, 0.15), (0.95, 0.95, 0.93, 1.0), yaw_deg=-125.0),
+            PropSpec("wooden_block", "wooden_block", (0.42, -0.14), (0.82, 0.68, 0.48, 1.0), yaw_deg=-10.0),
+        ),
+        check_kind="block_in_closed_drawer",
+        check_args={"item": "wooden_block", "drawer": "drawer"},
+    ),
+    "drawer_store_block": RealRobotTaskSpec(
+        platform="tron2_dach",
+        task_name="drawer_store_block",
+        instruction="Open the white drawer on the left, then pick up the wooden block on the right and put it inside the open drawer.",
+        props=(
+            PropSpec("drawer", "drawer", (0.50, 0.12), (0.95, 0.95, 0.93, 1.0)),
+            PropSpec("wooden_block", "wooden_block", (0.41, -0.16), (0.82, 0.68, 0.48, 1.0), yaw_deg=-10.0),
+        ),
+        check_kind="in_drawer",
+        check_args={"item": "wooden_block", "drawer": "drawer"},
+    ),
+    # === Legacy 6-Task Exploratory Suite ===
     "banana_to_dustbin": RealRobotTaskSpec(
         platform="tron2_dach",
         task_name="banana_to_dustbin",
@@ -283,22 +445,204 @@ def _lookat_quat_wxyz(eye: np.ndarray, target: np.ndarray, up: np.ndarray | None
     return (float(q[0]), float(q[1]), float(q[2]), float(q[3]))
 
 
-def _prop_xml(prop: PropSpec, table_z: float = TABLE_Z, seed_jitter: tuple[float, float] = (0.0, 0.0)) -> str:
+def _prop_xml(
+    prop: PropSpec,
+    table_z: float = TABLE_Z,
+    seed_jitter: tuple[float, float] = (0.0, 0.0),
+    yaw_jitter_deg: float = 0.0,
+) -> str:
     x = prop.pos[0] + seed_jitter[0]
     y = prop.pos[1] + seed_jitter[1]
     rgba = f"{prop.rgba[0]:.3f} {prop.rgba[1]:.3f} {prop.rgba[2]:.3f} {prop.rgba[3]:.3f}"
-    qw, qx, qy, qz = _rpy_to_quat_wxyz(0.0, 0.0, math.radians(prop.yaw_deg))
+    qw, qx, qy, qz = _rpy_to_quat_wxyz(0.0, 0.0, math.radians(prop.yaw_deg + yaw_jitter_deg))
     quat_s = f"{qw:.6f} {qx:.6f} {qy:.6f} {qz:.6f}"
     sc = float(prop.size_scale)
 
-    if prop.kind == "block":
-        hs = 0.022 * sc
+    if prop.kind in ("block", "wooden_block"):
+        hs = (0.021 if prop.kind == "wooden_block" else 0.022) * sc
         z = table_z + hs + 0.001
         return f"""
         <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}" quat="{quat_s}">
           <freejoint name="{prop.name}_fj"/>
           <geom name="{prop.name}_g" type="box" size="{hs:.4f} {hs:.4f} {hs:.4f}" rgba="{rgba}"
-                mass="0.08" friction="1.4 0.04 0.01" condim="4" solref="0.008 1"/>
+                mass="0.075" friction="1.5 0.04 0.01" condim="4" solref="0.008 1"/>
+        </body>"""
+    if prop.kind == "coaster":
+        hx, hy, hz = 0.062 * sc, 0.062 * sc, 0.0035
+        z = table_z + hz
+        return f"""
+        <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}" quat="{quat_s}">
+          <geom name="{prop.name}_pad" type="box" size="{hx:.4f} {hy:.4f} {hz:.4f}" rgba="{rgba}"
+                friction="1.3 0.03 0.01"/>
+          <geom name="{prop.name}_border" type="box" pos="0 0 0.0005" size="{hx - 0.006:.4f} {hy - 0.006:.4f} {hz:.4f}"
+                rgba="0.18 0.30 0.58 1.0" contype="0" conaffinity="0"/>
+        </body>"""
+    if prop.kind == "pen":
+        # Thick tabletop marker/pen with silver tip and flat anti-roll clip
+        r = 0.0092 * sc
+        hl = 0.050 * sc
+        z = table_z + r + 0.001
+        return f"""
+        <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}" quat="{quat_s}">
+          <freejoint name="{prop.name}_fj"/>
+          <geom name="{prop.name}_barrel" type="box" size="{hl:.4f} {r:.4f} {r:.4f}" rgba="{rgba}"
+                mass="0.035" friction="1.7 0.05 0.01" condim="4" solref="0.007 1"/>
+          <geom name="{prop.name}_cap_ring" type="cylinder" pos="-{hl * 0.45:.4f} 0 0" euler="0 1.5708 0"
+                size="{r * 1.08:.4f} 0.004" rgba="0.82 0.84 0.88 1.0" contype="0" conaffinity="0"/>
+          <geom name="{prop.name}_tip" type="cylinder" pos="{hl + 0.008:.4f} 0 0" euler="0 1.5708 0"
+                size="{r * 0.55:.4f} 0.008" rgba="0.82 0.84 0.88 1.0" mass="0.004" friction="1.4 0.04 0.01"/>
+          <geom name="{prop.name}_clip" type="box" pos="-{hl * 0.32:.4f} {r + 0.002:.4f} 0" size="0.022 0.0025 0.003"
+                rgba="0.78 0.80 0.84 1.0" mass="0.003" friction="1.4 0.04 0.01"/>
+        </body>"""
+    if prop.kind == "pen_holder":
+        # Black desktop wire-mesh style pen holder (open-top rectangular caddy)
+        w = 0.044 * sc
+        h = 0.042 * sc  # 8.4 cm tall
+        t = 0.005
+        z = table_z + 0.004
+        return f"""
+        <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}">
+          <geom name="{prop.name}_floor" type="box" pos="0 0 0" size="{w:.4f} {w:.4f} 0.004" rgba="{rgba}" friction="1.3 0.03 0.01"/>
+          <geom name="{prop.name}_w1" type="box" pos="{w:.4f} 0 {h:.4f}" size="{t:.4f} {w:.4f} {h:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_w2" type="box" pos="-{w:.4f} 0 {h:.4f}" size="{t:.4f} {w:.4f} {h:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_w3" type="box" pos="0 {w:.4f} {h:.4f}" size="{w:.4f} {t:.4f} {h:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_w4" type="box" pos="0 -{w:.4f} {h:.4f}" size="{w:.4f} {t:.4f} {h:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_rim1" type="box" pos="{w:.4f} 0 {2 * h + 0.002:.4f}" size="{t * 1.15:.4f} {w + 0.003:.4f} 0.0025" rgba="0.32 0.35 0.40 1.0" contype="0" conaffinity="0"/>
+          <geom name="{prop.name}_rim2" type="box" pos="-{w:.4f} 0 {2 * h + 0.002:.4f}" size="{t * 1.15:.4f} {w + 0.003:.4f} 0.0025" rgba="0.32 0.35 0.40 1.0" contype="0" conaffinity="0"/>
+          <geom name="{prop.name}_rim3" type="box" pos="0 {w:.4f} {2 * h + 0.002:.4f}" size="{w + 0.003:.4f} {t * 1.15:.4f} 0.0025" rgba="0.32 0.35 0.40 1.0" contype="0" conaffinity="0"/>
+          <geom name="{prop.name}_rim4" type="box" pos="0 -{w:.4f} {2 * h + 0.002:.4f}" size="{w + 0.003:.4f} {t * 1.15:.4f} 0.0025" rgba="0.32 0.35 0.40 1.0" contype="0" conaffinity="0"/>
+        </body>"""
+    if prop.kind == "paper_ball":
+        # Crumpled off-white paper ball (multi-faceted cluster for realistic look & firm jaw grip)
+        r = 0.0195 * sc
+        z = table_z + r + 0.001
+        return f"""
+        <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}" quat="{quat_s}">
+          <freejoint name="{prop.name}_fj"/>
+          <geom name="{prop.name}_g1" type="box" size="{r:.4f} {r * 0.92:.4f} {r * 0.88:.4f}" rgba="{rgba}"
+                mass="0.025" friction="1.6 0.05 0.01" condim="4" solref="0.008 1"/>
+          <geom name="{prop.name}_g2" type="box" euler="0.45 0.55 0.35" size="{r * 0.86:.4f} {r * 0.82:.4f} {r * 0.86:.4f}"
+                rgba="0.89 0.88 0.84 1.0" mass="0.008" contype="0" conaffinity="0"/>
+          <geom name="{prop.name}_g3" type="box" euler="-0.5 0.3 0.7" size="{r * 0.78:.4f} {r * 0.88:.4f} {r * 0.78:.4f}"
+                rgba="0.97 0.96 0.93 1.0" mass="0.005" contype="0" conaffinity="0"/>
+        </body>"""
+    if prop.kind == "metal_cup":
+        # Small brushed stainless-steel shot cup (一口杯) with dark recessed interior look
+        r = 0.0245 * sc
+        h = 0.028 * sc  # 5.6 cm tall
+        z = table_z + h + 0.001
+        return f"""
+        <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}" quat="{quat_s}">
+          <freejoint name="{prop.name}_fj"/>
+          <geom name="{prop.name}_body" type="cylinder" size="{r:.4f} {h:.4f}" rgba="{rgba}"
+                mass="0.070" friction="1.5 0.05 0.01" condim="4" solref="0.008 1"/>
+          <geom name="{prop.name}_inner" type="cylinder" pos="0 0 {h - 0.001:.4f}" size="{r * 0.82:.4f} 0.002"
+                rgba="0.32 0.34 0.37 1.0" contype="0" conaffinity="0"/>
+        </body>"""
+    if prop.kind == "water_bottle":
+        # Tabletop water bottle (low-CoM sky-blue body, white label band, royal-blue screw cap)
+        r = 0.023 * sc
+        h = 0.048 * sc  # body height 9.6 cm + neck/cap 2.4 cm = 12.0 cm total
+        z = table_z + h + 0.001
+        return f"""
+        <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}" quat="{quat_s}">
+          <freejoint name="{prop.name}_fj"/>
+          <geom name="{prop.name}_base" type="cylinder" pos="0 0 -{h * 0.20:.4f}" size="{r:.4f} {h * 0.80:.4f}" rgba="{rgba}"
+                mass="0.11" friction="1.5 0.05 0.01" condim="4" solref="0.008 1"/>
+          <geom name="{prop.name}_upper" type="cylinder" pos="0 0 {h * 0.65:.4f}" size="{r * 0.96:.4f} {h * 0.35:.4f}" rgba="{rgba}"
+                mass="0.02" friction="1.5 0.05 0.01" condim="4" solref="0.008 1"/>
+          <geom name="{prop.name}_label" type="cylinder" pos="0 0 0.002" size="{r * 1.02:.4f} 0.016"
+                rgba="0.96 0.97 0.99 1.0" contype="0" conaffinity="0"/>
+          <geom name="{prop.name}_cap" type="cylinder" pos="0 0 {h + 0.010:.4f}" size="{r * 0.56:.4f} 0.010"
+                rgba="0.10 0.32 0.82 1.0" mass="0.006" friction="1.4 0.04 0.01"/>
+        </body>"""
+    if prop.kind == "metal_tray":
+        # Rectangular brushed stainless-steel tray (铁盘, ~18 x 15 cm)
+        hx, hy = 0.088 * sc, 0.078 * sc
+        bh = 0.0045
+        rh = 0.0085
+        z = table_z + bh
+        return f"""
+        <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}">
+          <geom name="{prop.name}_base" type="box" size="{hx:.4f} {hy:.4f} {bh:.4f}" rgba="{rgba}" friction="1.3 0.03 0.01"/>
+          <geom name="{prop.name}_rim1" type="box" pos="{hx - 0.004:.4f} 0 {rh:.4f}" size="0.0045 {hy:.4f} {rh:.4f}" rgba="0.38 0.41 0.46 1.0"/>
+          <geom name="{prop.name}_rim2" type="box" pos="-{hx - 0.004:.4f} 0 {rh:.4f}" size="0.0045 {hy:.4f} {rh:.4f}" rgba="0.38 0.41 0.46 1.0"/>
+          <geom name="{prop.name}_rim3" type="box" pos="0 {hy - 0.004:.4f} {rh:.4f}" size="{hx:.4f} 0.0045 {rh:.4f}" rgba="0.38 0.41 0.46 1.0"/>
+          <geom name="{prop.name}_rim4" type="box" pos="0 -{hy - 0.004:.4f} {rh:.4f}" size="{hx:.4f} 0.0045 {rh:.4f}" rgba="0.38 0.41 0.46 1.0"/>
+        </body>"""
+    if prop.kind in ("drawer_cabinet", "drawer_closed_cabinet"):
+        # Realistic 3-tier white desktop drawer organizer (matches user's exact 3-tier organizer photo!)
+        # Bottom tier (0..5.2 cm) is stationary base; MIDDLE tier (5.2..11.2 cm) slides out along local +X
+        # with a prominent horizontal dark pull bar at z=+8.6 cm above table (clear of tabletop so vertical jaws
+        # straddle above & below cleanly!); top tier (11.2..16.8 cm) is stationary upper housing.
+        hx, hy = 0.068 * sc, 0.076 * sc
+        base_h = 0.072 * sc
+        mid_h = 0.060 * sc
+        top_h = 0.054 * sc
+        z = table_z + 0.004
+        return f"""
+        <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}" quat="{quat_s}">
+          <!-- Stationary bottom tier (elevates middle drawer handle cleanly above tabletop) -->
+          <geom name="{prop.name}_bot_tier" type="box" pos="-0.006 0 {base_h * 0.5:.4f}" size="{hx - 0.006:.4f} {hy:.4f} {base_h * 0.5:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_bfront" type="box" pos="{hx - 0.011:.4f} 0 {base_h * 0.5:.4f}" size="0.003 {hy - 0.008:.4f} {base_h * 0.42:.4f}" rgba="0.86 0.84 0.78 1.0" contype="0" conaffinity="0"/>
+          <!-- Middle tier outer walls (back, left, right, shelf above) -->
+          <geom name="{prop.name}_back" type="box" pos="-{hx - 0.004:.4f} 0 {base_h + mid_h * 0.5:.4f}" size="0.004 {hy:.4f} {mid_h * 0.5:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_lwall" type="box" pos="0 {hy - 0.004:.4f} {base_h + mid_h * 0.5:.4f}" size="{hx:.4f} 0.004 {mid_h * 0.5:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_rwall" type="box" pos="0 -{hy - 0.004:.4f} {base_h + mid_h * 0.5:.4f}" size="{hx:.4f} 0.004 {mid_h * 0.5:.4f}" rgba="{rgba}"/>
+          <!-- Stationary upper tier (slightly recessed so angled pull approach clears top lip cleanly) -->
+          <geom name="{prop.name}_top_tier" type="box" pos="-0.010 0 {base_h + mid_h + top_h * 0.5:.4f}" size="{hx - 0.010:.4f} {hy:.4f} {top_h * 0.5:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_ufront" type="box" pos="{hx - 0.019:.4f} 0 {base_h + mid_h + top_h * 0.5:.4f}" size="0.003 {hy - 0.008:.4f} {top_h * 0.42:.4f}" rgba="0.86 0.84 0.78 1.0" contype="0" conaffinity="0"/>
+          <geom name="{prop.name}_uhandle" type="box" pos="{hx - 0.015:.4f} 0 {base_h + mid_h + top_h * 0.5:.4f}" size="0.003 0.020 0.007" rgba="0.98 0.98 0.98 1.0" contype="0" conaffinity="0"/>
+          <!-- Active middle sliding drawer tray (slides out along local +X, starts CLOSED qpos=0.0) -->
+          <body name="{prop.name}_tray" pos="0.004 0 {base_h + 0.004:.4f}">
+            <joint name="{prop.name}_slide" type="slide" axis="1 0 0" range="0.0 0.118" damping="0.8" frictionloss="0.03"/>
+            <geom name="{prop.name}_tfloor" type="box" pos="0 0 0.003" size="{hx - 0.011:.4f} {hy - 0.013:.4f} 0.003"
+                  rgba="0.86 0.81 0.73 1.0" mass="0.12" friction="1.4 0.04 0.01"/>
+            <geom name="{prop.name}_tfront" type="box" pos="{hx - 0.011:.4f} 0 0.024" size="0.0045 {hy - 0.011:.4f} 0.024"
+                  rgba="0.78 0.84 0.90 1.0" mass="0.04" friction="1.3 0.03 0.01"/>
+            <geom name="{prop.name}_tfront_edge" type="box" pos="{hx - 0.010:.4f} 0 0.048" size="0.005 {hy - 0.010:.4f} 0.0025"
+                  rgba="0.24 0.27 0.32 1.0" contype="0" conaffinity="0"/>
+            <!-- Prominent dark horizontal pull bar with generous finger clearance -->
+            <geom name="{prop.name}_hpost_l" type="box" pos="{hx + 0.008:.4f} 0.036 0.026" size="0.016 0.0035 0.005"
+                  rgba="0.22 0.25 0.30 1.0" mass="0.005" contype="0" conaffinity="0"/>
+            <geom name="{prop.name}_hpost_r" type="box" pos="{hx + 0.008:.4f} -0.036 0.026" size="0.016 0.0035 0.005"
+                  rgba="0.22 0.25 0.30 1.0" mass="0.005" contype="0" conaffinity="0"/>
+            <geom name="{prop.name}_thandle" type="box" pos="{hx + 0.024:.4f} 0 0.026" size="0.011 0.044 0.011"
+                  rgba="0.16 0.20 0.26 1.0" mass="0.015" friction="2.2 0.06 0.01" condim="4"/>
+            <geom name="{prop.name}_tback" type="box" pos="-{hx - 0.013:.4f} 0 0.022" size="0.004 {hy - 0.013:.4f} 0.022"
+                  rgba="0.80 0.84 0.88 1.0" mass="0.025"/>
+            <geom name="{prop.name}_tl" type="box" pos="0 {hy - 0.015:.4f} 0.022" size="{hx - 0.012:.4f} 0.004 0.022"
+                  rgba="0.80 0.84 0.88 1.0" mass="0.02"/>
+            <geom name="{prop.name}_tr" type="box" pos="0 -{hy - 0.015:.4f} 0.022" size="{hx - 0.012:.4f} 0.004 0.022"
+                  rgba="0.80 0.84 0.88 1.0" mass="0.02"/>
+          </body>
+        </body>"""
+    if prop.kind == "drawer":
+        # White desktop single-tier drawer box with smooth slide-out tray & dark pull handle facing -X
+        hx, hy, hz = 0.068 * sc, 0.072 * sc, 0.044 * sc
+        z = table_z + 0.004
+        return f"""
+        <body name="{prop.name}" pos="{x:.4f} {y:.4f} {z:.4f}">
+          <geom name="{prop.name}_bot" type="box" pos="0 0 0" size="{hx:.4f} {hy:.4f} 0.004" rgba="{rgba}"/>
+          <geom name="{prop.name}_top" type="box" pos="0 0 {2 * hz:.4f}" size="{hx:.4f} {hy:.4f} 0.004" rgba="{rgba}"/>
+          <geom name="{prop.name}_back" type="box" pos="{hx - 0.004:.4f} 0 {hz:.4f}" size="0.004 {hy:.4f} {hz:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_lwall" type="box" pos="0 {hy - 0.004:.4f} {hz:.4f}" size="{hx:.4f} 0.004 {hz:.4f}" rgba="{rgba}"/>
+          <geom name="{prop.name}_rwall" type="box" pos="0 -{hy - 0.004:.4f} {hz:.4f}" size="{hx:.4f} 0.004 {hz:.4f}" rgba="{rgba}"/>
+          <body name="{prop.name}_tray" pos="-0.008 0 0.008">
+            <joint name="{prop.name}_slide" type="slide" axis="-1 0 0" range="0.0 0.105" damping="1.8" frictionloss="0.15"/>
+            <geom name="{prop.name}_tfloor" type="box" pos="0 0 0.003" size="{hx - 0.010:.4f} {hy - 0.011:.4f} 0.003"
+                  rgba="0.88 0.86 0.82 1.0" mass="0.12" friction="1.2 0.03 0.01"/>
+            <geom name="{prop.name}_tfront" type="box" pos="-{hx - 0.010:.4f} 0 0.030" size="0.004 {hy - 0.011:.4f} 0.030"
+                  rgba="0.90 0.92 0.95 1.0" mass="0.04"/>
+            <geom name="{prop.name}_tback" type="box" pos="{hx - 0.014:.4f} 0 0.025" size="0.004 {hy - 0.011:.4f} 0.025"
+                  rgba="0.86 0.85 0.82 1.0" mass="0.03"/>
+            <geom name="{prop.name}_tl" type="box" pos="0 {hy - 0.014:.4f} 0.025" size="{hx - 0.012:.4f} 0.004 0.025"
+                  rgba="0.86 0.85 0.82 1.0" mass="0.02"/>
+            <geom name="{prop.name}_tr" type="box" pos="0 -{hy - 0.014:.4f} 0.025" size="{hx - 0.012:.4f} 0.004 0.025"
+                  rgba="0.86 0.85 0.82 1.0" mass="0.02"/>
+            <geom name="{prop.name}_handle" type="box" pos="-{hx + 0.008:.4f} 0 0.034" size="0.010 0.024 0.009"
+                  rgba="0.22 0.25 0.30 1.0" mass="0.02" friction="1.6 0.05 0.01" condim="4"/>
+          </body>
         </body>"""
     if prop.kind == "banana":
         r = 0.017 * sc
@@ -372,6 +716,41 @@ def _prop_xml(prop: PropSpec, table_z: float = TABLE_Z, seed_jitter: tuple[float
     raise ValueError(f"Unknown prop kind: {prop.kind}")
 
 
+def _sample_prop_jitters(
+    props: tuple[PropSpec, ...],
+    rng: np.random.Generator,
+    seed: int,
+    *,
+    xy_range: float = 0.024,
+    min_sep: float = 0.140,
+) -> list[tuple[tuple[float, float], float]]:
+    """Sample collision-free XY & yaw jitters across randomized trials (seed=0 uses canonical pose)."""
+    if int(seed) == 0:
+        return [((0.0, 0.0), 0.0) for _ in props]
+    static_kinds = {"dustbin", "plate", "coaster", "pen_holder", "metal_tray", "drawer", "drawer_cabinet", "drawer_closed_cabinet", "button"}
+    placed: list[tuple[float, float]] = []
+    out: list[tuple[tuple[float, float], float]] = []
+    for prop in props:
+        r_xy = xy_range * (0.75 if prop.kind in static_kinds else 1.0)
+        best_j = (0.0, 0.0)
+        for _ in range(40):
+            jx = float(rng.uniform(-r_xy, r_xy))
+            jy = float(rng.uniform(-r_xy, r_xy))
+            cx, cy = prop.pos[0] + jx, prop.pos[1] + jy
+            if all(math.hypot(cx - px, cy - py) >= min_sep for px, py in placed):
+                best_j = (jx, jy)
+                break
+        placed.append((prop.pos[0] + best_j[0], prop.pos[1] + best_j[1]))
+        if prop.kind in static_kinds:
+            yaw_j = 0.0
+        elif prop.kind in ("pen", "banana", "glasses_box"):
+            yaw_j = float(rng.uniform(-22.0, 22.0))
+        else:
+            yaw_j = float(rng.uniform(-35.0, 35.0))
+        out.append((best_j, yaw_j))
+    return out
+
+
 def build_piper_pika_scene_xml(
     assets_root: str | Path,
     task: RealRobotTaskSpec,
@@ -384,10 +763,11 @@ def build_piper_pika_scene_xml(
     pika_mesh = (root / "pika_gripper" / "meshes").as_posix()
 
     rng = np.random.default_rng(1000 + int(seed))
-    props_xml = []
-    for prop in task.props:
-        jit = (0.0, 0.0) if seed == 0 else (float(rng.uniform(-0.018, 0.018)), float(rng.uniform(-0.018, 0.018)))
-        props_xml.append(_prop_xml(prop, TABLE_Z, jit))
+    jitters = _sample_prop_jitters(task.props, rng, seed, xy_range=0.022, min_sep=0.135)
+    props_xml = [
+        _prop_xml(prop, TABLE_Z, jit, yaw_jitter_deg=yj)
+        for prop, (jit, yj) in zip(task.props, jitters)
+    ]
 
     # Official Piper joint quaternions derived from piper_description.urdf exact rpy values
     q_j2 = _rpy_to_quat_wxyz(1.5707963, -0.1357866, -3.1415926)
@@ -399,8 +779,14 @@ def build_piper_pika_scene_xml(
     q_pika = _rpy_to_quat_wxyz(0.0, -1.5707963, 0.0)
 
     # Third-person lab RealSense D435 camera overlooking table + Piper arm
-    cam_eye = np.array([0.52, -0.22, 1.32], dtype=np.float64)
-    cam_tgt = np.array([0.04, 0.00, 0.81], dtype=np.float64)
+    # For front-facing articulated drawer tasks, use the side-quarter tripod viewpoint (matching real lab photo!)
+    has_closed_drawer = any(p.kind == "drawer_closed_cabinet" for p in task.props)
+    if has_closed_drawer:
+        cam_eye = np.array([-0.14, -0.54, 1.24], dtype=np.float64)
+        cam_tgt = np.array([0.08, 0.02, 0.85], dtype=np.float64)
+    else:
+        cam_eye = np.array([0.52, -0.22, 1.32], dtype=np.float64)
+        cam_tgt = np.array([0.04, 0.00, 0.81], dtype=np.float64)
     q_head = _lookat_quat_wxyz(cam_eye, cam_tgt)
 
     # Spectator overview camera (not exposed to policy)
@@ -706,9 +1092,9 @@ def build_tron2_dach_scene_xml(
     wb.append(ET.fromstring(table_xml))
 
     rng = np.random.default_rng(2000 + int(seed))
-    for prop in task.props:
-        jit = (0.0, 0.0) if seed == 0 else (float(rng.uniform(-0.018, 0.018)), float(rng.uniform(-0.018, 0.018)))
-        wb.append(ET.fromstring(_prop_xml(prop, TABLE_Z, jit).strip()))
+    jitters = _sample_prop_jitters(task.props, rng, seed, xy_range=0.024, min_sep=0.145)
+    for prop, (jit, yj) in zip(task.props, jitters):
+        wb.append(ET.fromstring(_prop_xml(prop, TABLE_Z, jit, yaw_jitter_deg=yj).strip()))
 
     # Replace raw torque <motor> actuators with smooth high-gain PD <position> servos
     act = mj.find("actuator")
@@ -953,7 +1339,12 @@ class _MuJoCoRealRobotBase:
         for site_name, tgt_pose, jids, aids, home_q in arm_specs:
             q_cur = np.array([float(self._data.qpos[self._model.jnt_qposadr[j]]) for j in jids], dtype=np.float64)
             reach_seed = getattr(self, "_reach_seed_q", None)
-            extra = [reach_seed] if isinstance(reach_seed, np.ndarray) else None
+            if isinstance(reach_seed, list):
+                extra = reach_seed
+            elif isinstance(reach_seed, np.ndarray):
+                extra = [reach_seed]
+            else:
+                extra = None
             q_tgt, _, _ = self._solve_kinematic_ik(site_name, tgt_pose, jids, home_q, extra_seeds=extra)
             max_delta = max(max_delta, float(np.max(np.abs(q_tgt - q_cur))))
             solved.append((site_name, validate_pose(tgt_pose), jids, aids, q_cur, q_tgt))
@@ -1009,8 +1400,12 @@ class PiperPikaAdapter(_MuJoCoRealRobotBase):
 
         # Real-world AgileX Piper+Pika initial pose: compactly folded/retracted over base with Pika held level/horizontal!
         self._home_q = np.array([0.0, 0.25, -0.05, 0.0, -0.10, 0.0], dtype=np.float64)
-        # Overhead reaching seed for multi-start IK when unfolding from folded-level to top-down manipulation
-        self._reach_seed_q = np.array([0.0, 1.28, -1.22, 0.0, 1.08, 0.0], dtype=np.float64)
+        # Multi-start IK seeds: (1) overhead top-down manipulation, (2) horizontal forward approach with vertical jaws (+90/-90 deg roll)
+        self._reach_seed_q = [
+            np.array([0.0, 1.28, -1.22, 0.0, 1.08, 0.0], dtype=np.float64),
+            np.array([0.0, 1.55, -1.60, 0.0, 0.15, 1.5708], dtype=np.float64),
+            np.array([0.0, 1.55, -1.60, 0.0, 0.15, -1.5708], dtype=np.float64),
+        ]
         for jid, aid, q0 in zip(self._arm_jids, self._arm_aids, self._home_q):
             self._data.qpos[self._model.jnt_qposadr[jid]] = float(q0)
             self._data.ctrl[aid] = float(q0)
@@ -1270,6 +1665,9 @@ class Tron2DualArmAdapter(_MuJoCoRealRobotBase):
             if self._step_count >= self._max_steps:
                 break
 
+    def set_active_arm(self, arm: str) -> None:
+        self.select_arm(arm)
+
     def select_arm(self, arm: str) -> None:
         if arm not in ("left", "right"):
             raise ValueError(f"Unknown arm '{arm}'")
@@ -1473,6 +1871,7 @@ class RealRobotEvalShell:
         self.seed = int(seed)
         self.instruction = self.task.instruction
         self._button_latched: dict[str, bool] = {}
+        self._drawer_max_open_q: dict[str, float] = {}
         self._first_success_step: int | None = None
         self._record_video_frames = bool(record_video_frames)
         self._video_stride = max(1, int(video_stride))
@@ -1499,6 +1898,18 @@ class RealRobotEvalShell:
                 on_step=self._on_step,
             )
 
+        # Initialize any open-start drawer_cabinet slide joints to OPEN (0.100 m)
+        mj = self.adapter._mj
+        changed_q = False
+        for prop in self.task.props:
+            if prop.kind == "drawer_cabinet":
+                jid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_JOINT, f"{prop.name}_slide")
+                if jid >= 0:
+                    self.adapter._data.qpos[self.adapter._model.jnt_qposadr[jid]] = 0.100
+                    changed_q = True
+        if changed_q:
+            mj.mj_forward(self.adapter._model, self.adapter._data)
+
     def _body_pos(self, name: str) -> np.ndarray:
         mj = self.adapter._mj
         bid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_BODY, name)
@@ -1513,6 +1924,12 @@ class RealRobotEvalShell:
                     disp = float(self.adapter._data.qpos[self.adapter._model.jnt_qposadr[jid]])
                     if disp <= -0.0045:
                         self._button_latched[prop.name] = True
+            elif prop.kind in ("drawer", "drawer_cabinet", "drawer_closed_cabinet"):
+                jid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_JOINT, f"{prop.name}_slide")
+                if jid >= 0:
+                    q_open = float(self.adapter._data.qpos[self.adapter._model.jnt_qposadr[jid]])
+                    if q_open > self._drawer_max_open_q.get(prop.name, 0.0):
+                        self._drawer_max_open_q[prop.name] = q_open
         if isinstance(self.adapter, Tron2DualArmAdapter):
             clr = self.adapter.arm_arm_clearance_m()
             if clr < self._min_arm_arm_clearance_m:
@@ -1590,6 +2007,65 @@ class RealRobotEvalShell:
                 if float(np.linalg.norm(pi[:2] - pp[:2])) > tol or pi[2] > TABLE_Z + 0.075:
                     return False
             return True
+        if ck == "on_coaster":
+            tol = float(args.get("tol_xy", 0.068))
+            for item, coaster in args["pairs"]:  # type: ignore[index]
+                pi = self._body_pos(str(item))
+                pc = self._body_pos(str(coaster))
+                if float(np.linalg.norm(pi[:2] - pc[:2])) > tol or pi[2] > TABLE_Z + 0.072:
+                    return False
+            return True
+        if ck == "in_holder":
+            hp = self._body_pos(str(args["holder"]))
+            for item in args["items"]:  # type: ignore[index]
+                p = self._body_pos(str(item))
+                if abs(p[0] - hp[0]) > 0.056 or abs(p[1] - hp[1]) > 0.056 or p[2] > TABLE_Z + 0.145:
+                    return False
+            return True
+        if ck == "on_tray":
+            tp = self._body_pos(str(args["tray"]))
+            for item in args["items"]:  # type: ignore[index]
+                p = self._body_pos(str(item))
+                if abs(p[0] - tp[0]) > 0.095 or abs(p[1] - tp[1]) > 0.085 or p[2] > TABLE_Z + 0.125:
+                    return False
+            return True
+        if ck == "open_put_close_drawer":
+            dname = str(args["drawer"])
+            mj = self.adapter._mj
+            jid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_JOINT, f"{dname}_slide")
+            slide_q = float(self.adapter._data.qpos[self.adapter._model.jnt_qposadr[jid]]) if jid >= 0 else 1.0
+            max_open = float(self._drawer_max_open_q.get(dname, 0.0))
+            if max_open < 0.055:
+                return False
+            tbid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_BODY, f"{dname}_tray")
+            pt = np.asarray(self.adapter._data.xpos[tbid], dtype=np.float64)
+            Rt = np.asarray(self.adapter._data.xmat[tbid], dtype=np.float64).reshape(3, 3)
+            pi = self._body_pos(str(args["item"]))
+            loc = Rt.T @ (pi - pt)
+            in_tray = abs(float(loc[0])) <= 0.066 and abs(float(loc[1])) <= 0.070 and float(loc[2]) >= -0.015 and float(loc[2]) <= 0.075
+            return bool(in_tray and slide_q <= 0.038)
+        if ck == "block_in_closed_drawer":
+            dname = str(args["drawer"])
+            mj = self.adapter._mj
+            jid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_JOINT, f"{dname}_slide")
+            slide_q = float(self.adapter._data.qpos[self.adapter._model.jnt_qposadr[jid]]) if jid >= 0 else 1.0
+            tbid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_BODY, f"{dname}_tray")
+            pt = np.asarray(self.adapter._data.xpos[tbid], dtype=np.float64)
+            Rt = np.asarray(self.adapter._data.xmat[tbid], dtype=np.float64).reshape(3, 3)
+            pi = self._body_pos(str(args["item"]))
+            loc = Rt.T @ (pi - pt)
+            in_tray = abs(float(loc[0])) <= 0.066 and abs(float(loc[1])) <= 0.070 and float(loc[2]) >= -0.015 and float(loc[2]) <= 0.075
+            return bool(in_tray and slide_q <= 0.038)
+        if ck == "in_drawer":
+            dname = str(args["drawer"])
+            mj = self.adapter._mj
+            jid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_JOINT, f"{dname}_slide")
+            opened = float(self.adapter._data.qpos[self.adapter._model.jnt_qposadr[jid]]) if jid >= 0 else 0.0
+            if opened < 0.042:
+                return False
+            pt = self._body_pos(f"{dname}_tray")
+            pi = self._body_pos(str(args["item"]))
+            return abs(pi[0] - pt[0]) <= 0.064 and abs(pi[1] - pt[1]) <= 0.066 and pi[2] < TABLE_Z + 0.095
         if ck == "stack":
             pt = self._body_pos(str(args["top"]))
             pb = self._body_pos(str(args["bottom"]))
@@ -1636,6 +2112,22 @@ class RealRobotEvalShell:
                 float(self._min_arm_arm_clearance_m if math.isfinite(self._min_arm_arm_clearance_m) else self.adapter.arm_arm_clearance_m()),
                 4,
             )
+        if self.task.check_kind in ("block_in_closed_drawer", "open_put_close_drawer"):
+            dname = str(self.task.check_args["drawer"])
+            mj = self.adapter._mj
+            jid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_JOINT, f"{dname}_slide")
+            slide_q = float(self.adapter._data.qpos[self.adapter._model.jnt_qposadr[jid]]) if jid >= 0 else 1.0
+            tbid = mj.mj_name2id(self.adapter._model, mj.mjtObj.mjOBJ_BODY, f"{dname}_tray")
+            pt = np.asarray(self.adapter._data.xpos[tbid], dtype=np.float64)
+            Rt = np.asarray(self.adapter._data.xmat[tbid], dtype=np.float64).reshape(3, 3)
+            pi = self._body_pos(str(self.task.check_args["item"]))
+            loc = Rt.T @ (pi - pt)
+            max_open = float(self._drawer_max_open_q.get(dname, 0.0))
+            res["drawer_max_open_q_m"] = round(max_open, 4)
+            res["drawer_was_opened"] = bool(max_open >= 0.055)
+            res["drawer_slide_q_m"] = round(slide_q, 4)
+            res["drawer_closed"] = bool(slide_q <= 0.038)
+            res["block_in_drawer"] = bool(abs(float(loc[0])) <= 0.066 and abs(float(loc[1])) <= 0.070 and float(loc[2]) >= -0.015 and float(loc[2]) <= 0.075)
         return res
 
     def close(self) -> None:
