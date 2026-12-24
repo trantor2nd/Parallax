@@ -42,8 +42,8 @@ def main() -> None:
     ap.add_argument("--no-wrist", action="store_true")
     ap.add_argument("--no-icl", action="store_true")
     ap.add_argument("--no-memory", action="store_true")
-    ap.add_argument("--active-view", action="store_true", help="Enable active viewpoint re-rendering ablation (off by default to preserve canonical ICL alignment)")
-    ap.add_argument("--no-active-view", action="store_true", help="Explicitly disable active viewpoint re-rendering")
+    ap.add_argument("--active-view", dest="active_view", action="store_true", default=True, help="Enable zero-redundancy two-tier active viewpoint selection (default: on)")
+    ap.add_argument("--no-active-view", dest="active_view", action="store_false", help="Explicitly disable active viewpoint selection ablation")
     ap.add_argument("--no-early-stop", action="store_true")
     ap.add_argument("--reset-tool", dest="reset_tool", action="store_true", default=True, help="Allow VLM planner to invoke flexible 'reset' tool when needed (default: on)")
     ap.add_argument("--no-reset-tool", dest="reset_tool", action="store_false", help="Disable VLM-callable reset tool")
@@ -94,7 +94,7 @@ def main() -> None:
         use_visual_icl=not args.no_icl,
         use_working_memory=not args.no_memory,
         record_long_term_memory=bool(args.record_memory),
-        use_active_viewpoint=bool(args.active_view) and not args.no_active_view,
+        use_active_viewpoint=bool(args.active_view),
         use_adaptive_early_stop=not args.no_early_stop,
         use_reset_tool=bool(args.reset_tool),
         use_inter_skill_reset=bool(args.inter_skill_reset),

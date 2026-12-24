@@ -15,7 +15,8 @@ AOGRASP_NPZ="${AOGRASP_NPZ:-}"
 QWEN27B="${MODEL_PATH:?Set MODEL_PATH to your local Qwen VLM weights directory}"
 ICL_DIR="${PROJECT_ROOT}/assets/icl_synthetic"
 LOG_DIR="${LOG_DIR:-${PROJECT_ROOT}/logs/vllm_4x4_pro}"
-RUN_PREFIX="${RUN_PREFIX:-icml_v3_vllm}"
+RUN_PREFIX="${RUN_PREFIX:-parallax_libero_pro}"
+ACTIVE_VIEW_FLAG="${ACTIVE_VIEW_FLAG:---active-view}"
 SUITES_CSV="${SUITES_CSV:-}"
 INIT_INDICES="${INIT_INDICES:-0}"
 SHARD_MODE="${SHARD_MODE:-suite}"
@@ -30,6 +31,8 @@ WORKERS="${WORKERS:-7}"
 IMAGE_SIZE="${IMAGE_SIZE:-512}"
 PORT="${VLLM_PORT:-8173}"
 SERVED_MODEL="${SERVED_MODEL:-qwen38-27b}"
+if [[ -z "${LIMIT_MM_JSON:-}" ]]; then LIMIT_MM_JSON='{"image":4,"video":0}'; fi
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-12288}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-24}"
 TARGET_GPU_IDX="${TARGET_GPU_IDX:-}"
 QUANTIZATION="${QUANTIZATION:-none}"
@@ -174,10 +177,10 @@ start_vllm() {
     --dtype bfloat16 \
     --tensor-parallel-size 1 \
     --gpu-memory-utilization "${GPU_MEM_UTIL}" \
-    --max-model-len 12288 \
+    --max-model-len "${MAX_MODEL_LEN}" \
     --max-num-seqs "${MAX_NUM_SEQS}" \
     --max-num-batched-tokens 16384 \
-    --limit-mm-per-prompt '{"image":4,"video":0}' \
+    --limit-mm-per-prompt "${LIMIT_MM_JSON}" \
     "${quant_flags[@]}" \
     "${extra_flags[@]}" \
     > "${LOG_DIR}/vllm_server.log" 2>&1 9>&- &
@@ -273,7 +276,7 @@ run_one_unit() {
     --image-size "${IMAGE_SIZE}" \
     --max-steps "${MAX_STEPS}" \
     --mode real2sim_3d \
-    --no-active-view \
+    ${ACTIVE_VIEW_FLAG:---active-view} \
     --vlm-url "http://127.0.0.1:${PORT}/v1" \
     --served-model "${SERVED_MODEL}" \
     --affordance "${AOGRASP_NPZ}" \
@@ -289,7 +292,7 @@ run_one_unit() {
   return "${rc}"
 }
 export -f run_one_unit
-export PROJECT_ROOT LIBERO_PRO_SRC LIBERO_PRO_DATA LIBERO_PY AOGRASP_NPZ ICL_DIR LOG_DIR RUN_PREFIX PORT SERVED_MODEL IMAGE_SIZE INIT_INDICES VERIFY_REPLAY SAVE_BOARDS SINGLE_MAX_STEPS LONG_MAX_STEPS EXTRA_EVAL_FLAGS
+export PROJECT_ROOT LIBERO_PRO_SRC LIBERO_PRO_DATA LIBERO_PY AOGRASP_NPZ ICL_DIR LOG_DIR RUN_PREFIX PORT SERVED_MODEL IMAGE_SIZE INIT_INDICES VERIFY_REPLAY SAVE_BOARDS SINGLE_MAX_STEPS LONG_MAX_STEPS ACTIVE_VIEW_FLAG EXTRA_EVAL_FLAGS
 export PYTHONDONTWRITEBYTECODE TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD MUJOCO_GL LIBERO_CONFIG_PATH CUDA_DEVICE_ORDER CUDA_VISIBLE_DEVICES MUJOCO_EGL_DEVICE_ID
 
 if [[ -n "${SUITES_CSV}" ]]; then

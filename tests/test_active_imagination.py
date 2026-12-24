@@ -13,7 +13,11 @@ sys.path.insert(0, str(ROOT))
 from icml_harness.affordance import MultiOrientationAffordance
 from icml_harness.geometry import make_pose
 from icml_harness.harness_policy import HarnessConfig, HarnessRunReport, VisualChoiceHarness
-from icml_harness.imagination import Real2SimImagination, select_max_separation_azimuth
+from icml_harness.imagination import (
+    Real2SimImagination,
+    select_max_separation_azimuth,
+    select_optimal_board_azimuth,
+)
 from icml_harness.perception import GroundedSurface
 from icml_harness.sensor_contract import CameraView, PinholeCamera, RobotAdapter, SensorFrame, WorkspaceLimits
 
@@ -74,10 +78,12 @@ class _MarginMockVLM:
     def __init__(self, mode: str) -> None:
         self.mode = mode
         self.dir_calls = 0
+        self.dir_call_meta: list[dict] = []
 
     def choose_option_with_scores(self, kind, board_img, instruction, subgoal, valid_ids, *, use_icl=True, retrieved_icl=None):
         if self.mode == "ambiguous_then_clear" and kind == "direction":
             self.dir_calls += 1
+            self.dir_call_meta.append({"valid_ids": list(valid_ids), "use_icl": bool(use_icl)})
             if self.dir_calls == 1:
                 # Ambiguous top-2 margin = 0.20 (< 0.65) -> must trigger active viewpoint re-render!
                 scores = {lab: 18.0 for lab in valid_ids}
@@ -176,6 +182,116 @@ class TestActiveImagination(unittest.TestCase):
             harness2._refine_visual_choice(ad2, goal, surf.center, surf, np.zeros((0, 3)), img, "pick up", "Grasp obj", rep2)
         self.assertEqual(rep2.decisions, 1)
         self.assertTrue(rep2.trace[-1].get("early_stopped", False))
+
+    def test_default_config_enables_active_viewpoint_and_early_stop_iters(self) -> None:
+        cfg = HarnessConfig()
+        self.assertTrue(cfg.use_active_viewpoint)
+        self.assertEqual(cfg.max_refine_iters, 2)
+        self.assertTrue(cfg.use_adaptive_early_stop)
+
+    def test_occlusion_weighted_viewpoint_avoids_foreground_clutter(self) -> None:
+        cam = _make_dummy_camera()
+        focus = np.array([0.0, 0.0, 0.90])
+        R = np.diag([1.0, -1.0, -1.0])
+        pose_a = make_pose(R, np.array([0.0, -0.025, 0.90]))
+        pose_b = make_pose(R, np.array([0.0, +0.025, 0.90]))
+        # Place dense foreground clutter directly along the +38 deg and +55 deg viewing rays
+        horiz = (cam.position_world - focus)[:2]
+        horiz /= np.linalg.norm(horiz)
+        clutter_pts = []
+        for az_block in (38.0, 55.0):
+            ang = np.deg2rad(az_block)
+            rxy = np.array([
+                horiz[0] * np.cos(ang) - horiz[1] * np.sin(ang),
+                horiz[0] * np.sin(ang) + horiz[1] * np.cos(ang),
+            ])
+            eye = focus + np.array([rxy[0] * 0.30, rxy[1] * 0.30, 0.17])
+            # Dense occluder slab halfway between camera eye and gripper keypoints
+            mid = 0.55 * focus + 0.45 * eye
+            for dx in np.linspace(-0.07, 0.07, 7):
+                for dy in np.linspace(-0.07, 0.07, 7):
+                    for dz in np.linspace(-0.07, 0.07, 5):
+                        clutter_pts.append(mid + np.array([dx, dy, dz]))
+        clutter = np.asarray(clutter_pts, dtype=np.float64)
+        az_opt = select_optimal_board_azimuth([pose_a, pose_b], cam.position_world, focus, scene_points=clutter)
+        az_pair = select_max_separation_azimuth(
+            pose_a, pose_b, cam.position_world, focus, default_azimuth_deg=38.0, scene_points=clutter
+        )
+        # Must strictly avoid occluded positive azimuths (+38, +55) and choose unobstructed negative side
+        self.assertLess(az_opt, 0.0)
+        self.assertLess(az_pair, 0.0)
+
+    def test_proactive_multicandidate_azimuth_resolves_38deg_degeneracy(self) -> None:
+        cam = _make_dummy_camera()
+        focus = np.array([0.0, 0.0, 0.90])
+        R = np.diag([1.0, -1.0, -1.0])
+        # Construct two poses lying directly along the +38 deg oblique viewing ray (degenerate at +38 deg!)
+        horiz = (cam.position_world - focus)[:2]
+        horiz /= np.linalg.norm(horiz)
+        ang38 = np.deg2rad(38.0)
+        ray38 = np.array([
+            horiz[0] * np.cos(ang38) - horiz[1] * np.sin(ang38),
+            horiz[0] * np.sin(ang38) + horiz[1] * np.cos(ang38),
+            0.0,
+        ])
+        poses_deg = [
+            make_pose(R, focus + 0.03 * ray38),
+            make_pose(R, focus - 0.03 * ray38),
+        ]
+        az_deg = select_optimal_board_azimuth(poses_deg, cam.position_world, focus)
+        # Must proactively switch away from degenerate +38 deg while staying in front hemisphere (|az| <= 58)
+        self.assertNotAlmostEqual(az_deg, 38.0, places=1)
+        self.assertLessEqual(abs(az_deg), 58.0)
+
+    def test_active_viewpoint_zero_duplicate_modeling_and_top2_icl_free(self) -> None:
+        pts = np.random.RandomState(2).uniform([-0.04, -0.04, 0.88], [0.04, 0.04, 0.94], size=(120, 3))
+        cols = np.full((120, 3), 180, dtype=np.uint8)
+        surf = GroundedSurface(
+            label="obj",
+            bbox_norm=(400, 400, 600, 600),
+            point_norm=(500, 500),
+            mask_primary=np.ones((128, 128), dtype=bool),
+            points_world=pts,
+            colors_rgb=cols,
+            normal_points_world=pts[:32],
+            normals_world=np.tile([0.0, 0.0, 1.0], (32, 1)),
+            center=np.array([0.0, 0.0, 0.91]),
+            low=pts.min(axis=0),
+            high=pts.max(axis=0),
+            support_z=0.88,
+            dominant_normal=np.array([0.0, 0.0, 1.0]),
+        )
+        R = np.diag([1.0, -1.0, -1.0])
+        goal = make_pose(R, np.array([0.0, 0.0, 0.95]))
+
+        vlm = _MarginMockVLM("ambiguous_then_clear")
+        cfg = HarnessConfig(
+            max_refine_iters=1,
+            save_boards=False,
+            use_active_viewpoint=True,
+            use_magnitude_stage=False,
+            use_adaptive_early_stop=False,
+        )
+        harness = VisualChoiceHarness(vlm, MultiOrientationAffordance(None), cfg)
+        rep = HarnessRunReport("pick up object", {})
+        ad = _ToyAdapter(np.array([0.05, 0.0, 0.96]))
+        with Real2SimImagination(tile_size=128, enable_mujoco=False) as img:
+            img.set_observed_scene(pts, cols, focus_center=surf.center)
+            harness._refine_visual_choice(ad, goal, surf.center, surf, np.zeros((0, 3)), img, "pick up", "Grasp obj", rep)
+            stats = dict(img.render_stats)
+
+        # 1. Single 3D scene build (zero duplicate point-cloud / floor modeling)
+        self.assertEqual(stats["scene_builds"], 1)
+        # 2. Tier-2 active disambiguation queried ONLY top-2 options with use_icl=False
+        self.assertEqual(len(vlm.dir_call_meta), 2)
+        n_pass1 = len(vlm.dir_call_meta[0]["valid_ids"])
+        self.assertGreaterEqual(n_pass1, 3)
+        self.assertEqual(len(vlm.dir_call_meta[1]["valid_ids"]), 2)
+        self.assertFalse(vlm.dir_call_meta[1]["use_icl"])
+        # 3. ZERO duplicate ghost overlay renders (exact count == pass-1 candidates!)
+        self.assertEqual(stats["overlay_renders"], n_pass1)
+        # 4. Side views rendered ONLY n_pass1 + 2 (top-2 only, NOT 2 * n_pass1!)
+        self.assertEqual(stats["side_renders"], n_pass1 + 2)
 
 
 if __name__ == "__main__":

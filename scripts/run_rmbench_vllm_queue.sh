@@ -10,7 +10,8 @@ AOGRASP_NPZ="${AOGRASP_NPZ:-}"
 QWEN27B="${MODEL_PATH:?Set MODEL_PATH to your local Qwen VLM weights directory}"
 ICL_DIR="${PROJECT_ROOT}/assets/icl_synthetic"
 
-RUN_NAME="${RUN_NAME:-icml_v26_rmbench_10tasks}"
+RUN_NAME="${RUN_NAME:-parallax_rmbench_10tasks}"
+ACTIVE_VIEW_FLAG="${ACTIVE_VIEW_FLAG:---active-view}"
 OUT_DIR="${OUT_DIR:-${PROJECT_ROOT}/runs/${RUN_NAME}}"
 LOG_DIR="${LOG_DIR:-${PROJECT_ROOT}/logs/${RUN_NAME}}"
 TASKS_CSV="${TASKS_CSV:-observe_and_pickup,put_back_block,rearrange_blocks,press_button,battery_try,swap_blocks,swap_T,cover_blocks,place_block_mat,blocks_ranking_try}"
@@ -189,7 +190,7 @@ run_task() {
     --max-steps "${T_STEPS}" \
     --max-skills "${T_SKILLS}" \
     --mode real2sim_3d \
-    --no-active-view \
+    ${ACTIVE_VIEW_FLAG:---active-view} \
     --vlm-url "http://127.0.0.1:${PORT}" \
     --served-model "${SERVED_MODEL}" \
     --affordance "${AOGRASP_NPZ}" \

@@ -162,6 +162,8 @@ def main() -> None:
     ap.add_argument("--served-model", default="qwen38-27b")
     ap.add_argument("--affordance", default=None)
     ap.add_argument("--examples", default=None)
+    ap.add_argument("--active-view", dest="active_view", action="store_true", default=True, help="Enable zero-redundancy two-tier active viewpoint selection (default: on)")
+    ap.add_argument("--no-active-view", dest="active_view", action="store_false", help="Explicitly disable active viewpoint selection")
     ap.add_argument("--no-save-boards", action="store_true")
     ap.add_argument("--record-video", action="store_true", help="Record side-by-side MP4 video for each task rollout")
     ap.add_argument("--video-seeds", default=None, help="Optional comma/range subset of seeds to record MP4 videos for (e.g. '0')")
@@ -186,7 +188,7 @@ def main() -> None:
         use_wrist_camera=True,
         use_visual_icl=bool(args.examples),
         use_working_memory=True,
-        use_active_viewpoint=False,
+        use_active_viewpoint=bool(args.active_view),
         use_adaptive_early_stop=True,
         use_reset_tool=True,
         use_inter_skill_reset=False,

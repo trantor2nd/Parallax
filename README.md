@@ -11,9 +11,11 @@
    - Zero access to simulator object poses, ground-truth segmentation masks, BDDL predicates, physics rollbacks, or `check_success()` inside the policy loop.
    - Verified by static AST & runtime sandbox unit tests (`tests/test_zero_leakage.py`) and independent official action replay verification (`icml_harness/replay_verify.py`).
 
-2. **3D Real2Sim Visual-Choice Imagination & Coarse-to-Fine Control (`icml_harness/imagination.py`, `icml_harness/proposals.py`, `icml_harness/affordance.py`)**
+2. **3D Real2Sim Visual-Choice Imagination, Active Viewpoint Selection & Adaptive Refinement (`icml_harness/imagination.py`, `icml_harness/proposals.py`, `icml_harness/affordance.py`)**
    - Fuses all calibrated RGB-D cameras into a metric 3D scene cloud with kinematic robot masking and chroma-contrast flat-landmark snapping (`snap_flat_landmark_surface`).
    - Combines multi-orientation 6-DoF affordance proposals (`pinch`, `rim`, `side`, `pull`, `push`) with paired **Real RGB + 3D Ghost Gripper** and **Oblique 3D Side View** choice boards, turning ill-posed numeric 6-DoF regression into calibrated visual multiple-choice selection (`direction` → `magnitude` → contact execution).
+   - **Zero-Redundancy Two-Tier Active Counterfactual Viewpoint Selection**: proactively selects front-hemisphere oblique azimuths maximizing occlusion-weighted 2D keypoint separation $V_{\mathrm{occ}}(v; P_t) \cdot d_{\mathrm{sep}}(v)$, and triggers cached Top-2 disambiguation only on low-margin ties (`use_active_viewpoint=True` by default, with zero duplicate 3D scene or overlay modeling).
+   - **Calibrated Adaptive Early Stopping**: runs up to `max_refine_iters=2` closed-loop visual refinement steps while early-stopping converged high-confidence skills after iteration 1.
 
 3. **Hierarchical Memory & Flexible VLM-Callable `reset` Tool (`icml_harness/memory.py`, `icml_harness/vlm_backend.py`, `icml_harness/harness_policy.py`)**
    - **Episodic Keyframe Multi-Turn History & Turn-0 3D Scene Snapshot**: retains Turn-0 object layout (`initial_3d_scene_snapshot_L_to_R`), persistent key-value state scratchpad (`persistent_state_memory`), non-overlapping placement memory, and memory-augmented CoT grounding labels.
@@ -101,14 +103,14 @@ scripts/
   run_rmbench_vllm_queue.sh         # Parameterized single-GPU vLLM + multi-worker RMBench queue template
 data/
   rmbench_official_100seeds.json    # Reproducible 10x100 official RMBench expert-checked test seed manifest
-tests/                              # 45 unit & zero-leakage static AST / runtime sandbox tests
+tests/                              # 49 unit & zero-leakage static AST / runtime sandbox tests
 ```
 
 ---
 
 ## Quick Start
 
-### 1. Install Dependencies & Run Zero-Leakage Unit Tests (`45/45`)
+### 1. Install Dependencies & Run Zero-Leakage Unit Tests (`49/49`)
 
 ```bash
 pip install -r requirements.txt
@@ -138,7 +140,7 @@ python scripts/eval_libero.py \
   --suite libero_10_env \
   --libero-pro-root "$LIBERO_PRO_DATA" \
   --tasks 0,1,2,3,4,5,6,7,8,9 --init-indices 0 \
-  --max-steps 1150 --mode real2sim_3d --no-active-view \
+  --max-steps 1150 --mode real2sim_3d \
   --vlm-url http://127.0.0.1:8196/v1 --served-model qwen38-27b \
   --affordance "$AOGRASP_NPZ" --verify-replay --resume \
   --out runs/libero_10_env

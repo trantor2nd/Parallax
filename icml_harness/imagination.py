@@ -74,6 +74,58 @@ class RenderedOption:
     imagined_rgb: np.ndarray | None  # Focused oblique 3D MuJoCo view (None when ablated)
 
 
+def _compute_keypoint_visibility(
+    kpts_world: np.ndarray,
+    eye: np.ndarray,
+    fwd: np.ndarray,
+    right: np.ndarray,
+    up: np.ndarray,
+    scene_points: np.ndarray | None,
+    *,
+    occ_radius_norm: float = 0.055,
+    depth_margin_m: float = 0.015,
+) -> float:
+    """Exact Eq.(4) occlusion visibility V_occ(v; P_t) in [0, 1].
+
+    Computes the fraction of canonical 3D gripper keypoints unoccluded by foreground
+    points in the observed 3D scene point cloud P_t along viewpoint v's rays.
+    Pure vectorized projective geometry (< 0.2 ms, zero simulator privilege).
+    """
+    if scene_points is None or len(scene_points) == 0 or len(kpts_world) == 0:
+        return 1.0
+    pts_s = np.asarray(scene_points, dtype=np.float64)
+    if len(pts_s) > 450:
+        step = max(1, len(pts_s) // 450)
+        pts_s = pts_s[::step]
+    rel_s = pts_s - eye
+    z_s = rel_s @ fwd
+    in_front = z_s > 0.04
+    if not np.any(in_front):
+        return 1.0
+    rel_s = rel_s[in_front]
+    z_s = z_s[in_front]
+    uv_s = np.column_stack(((rel_s @ right) / z_s, (rel_s @ up) / z_s))
+
+    rel_k = kpts_world - eye
+    z_k = np.maximum(rel_k @ fwd, 0.05)
+    uv_k = np.column_stack(((rel_k @ right) / z_k, (rel_k @ up) / z_k))
+
+    # Keypoint i is occluded if any scene point lies strictly closer (> depth_margin_m)
+    # within normalized image cone radius occ_radius_norm.
+    r2 = float(occ_radius_norm * occ_radius_norm)
+    unoccluded = 0
+    for i in range(len(uv_k)):
+        closer = z_s < (z_k[i] - depth_margin_m)
+        if not np.any(closer):
+            unoccluded += 1
+            continue
+        duv = uv_s[closer] - uv_k[i]
+        d2 = duv[:, 0] * duv[:, 0] + duv[:, 1] * duv[:, 1]
+        if not np.any(d2 < r2):
+            unoccluded += 1
+    return float(unoccluded) / float(len(uv_k))
+
+
 def select_max_separation_azimuth(
     pose_a: np.ndarray,
     pose_b: np.ndarray,
@@ -83,13 +135,15 @@ def select_max_separation_azimuth(
     jaw_width_m: float = 0.06,
     candidate_azimuths: Sequence[float] = (-55.0, -38.0, 0.0, 55.0),
     default_azimuth_deg: float = 38.0,
+    scene_points: np.ndarray | None = None,
 ) -> float:
-    """Select the virtual oblique camera azimuth maximizing 2D projected separation of two 3D gripper poses
+    """Select the virtual oblique camera azimuth maximizing V_occ(v; P_t) * d_sep(v)
     strictly inside the observed front-hemisphere visibility cone (|az| <= 58 deg).
 
     Pure deterministic projective geometry (zero simulator privilege): restricting virtual
     viewpoints to the front-hemisphere visibility cone guarantees dense RGB-D point-cloud
-    coverage (preventing back-face holes) while maximizing fingertip/palm separation.
+    coverage (preventing back-face holes) while avoiding foreground clutter occlusion
+    and maximizing fingertip/palm separation.
     """
     half = float(np.clip(jaw_width_m * 0.5, 0.006, 0.044))
     local_kpts = np.array([
@@ -101,13 +155,14 @@ def select_max_separation_azimuth(
     ], dtype=np.float64)
     pts_a = local_kpts @ pose_a[:3, :3].T + pose_a[:3, 3]
     pts_b = local_kpts @ pose_b[:3, :3].T + pose_b[:3, 3]
+    all_kpts = np.vstack((pts_a, pts_b))
 
     horiz = (np.asarray(source_eye, dtype=np.float64) - np.asarray(focus, dtype=np.float64))[:2]
     hn = float(np.linalg.norm(horiz))
     horiz = (horiz / hn) if hn >= 0.02 else np.array([1.0, 0.0], dtype=np.float64)
 
     best_az = -55.0
-    best_sep = -1.0
+    best_score = -1.0
     for az in candidate_azimuths:
         if abs(((float(az) - default_azimuth_deg + 180.0) % 360.0) - 180.0) < 15.0:
             continue
@@ -128,9 +183,83 @@ def select_max_separation_azimuth(
             v = (rel @ up) / z
             return np.column_stack((u, v))
 
-        sep = float(np.mean(np.linalg.norm(_proj_norm(pts_a) - _proj_norm(pts_b), axis=1)))
-        if sep > best_sep:
-            best_sep = sep
+        d_sep = float(np.mean(np.linalg.norm(_proj_norm(pts_a) - _proj_norm(pts_b), axis=1)))
+        v_occ = _compute_keypoint_visibility(all_kpts, eye, fwd, right, up, scene_points)
+        score = max(v_occ, 0.05) * d_sep
+        if score > best_score:
+            best_score = score
+            best_az = float(az)
+    return best_az
+
+
+def select_optimal_board_azimuth(
+    poses: Sequence[np.ndarray],
+    source_eye: np.ndarray,
+    focus: np.ndarray,
+    *,
+    jaw_width_m: float = 0.06,
+    candidate_azimuths: Sequence[float] = (-55.0, -38.0, 38.0, 55.0),
+    canonical_azimuth_deg: float = 38.0,
+    canonical_bonus: float = 1.08,
+    scene_points: np.ndarray | None = None,
+) -> float:
+    """One-pass occlusion-weighted active viewpoint selection over a candidate pose set.
+
+    Evaluates a discrete set of front-hemisphere oblique azimuths (|az| <= 58 deg) in < 0.3 ms
+    BEFORE rendering any side-view tile, maximizing V_occ(v; P_t) * d_sep(v) with a gentle
+    canonical prior at 38 deg so Visual-ICL alignment is preserved unless occlusion or
+    line-of-sight degeneracy makes an alternative front-hemisphere angle strictly clearer.
+    """
+    if len(poses) < 2:
+        return float(canonical_azimuth_deg)
+    half = float(np.clip(jaw_width_m * 0.5, 0.006, 0.044))
+    local_kpts = np.array([
+        [0.0, 0.0, 0.0],
+        [-half, 0.0, 0.0],
+        [half, 0.0, 0.0],
+        [0.0, 0.0, -0.055],
+        [0.0, 0.0, -0.095],
+    ], dtype=np.float64)
+    pose_pts = [local_kpts @ np.asarray(p, dtype=np.float64)[:3, :3].T + np.asarray(p, dtype=np.float64)[:3, 3] for p in poses]
+    all_kpts = np.vstack(pose_pts)
+    focus_arr = np.asarray(focus, dtype=np.float64)
+    horiz = (np.asarray(source_eye, dtype=np.float64) - focus_arr)[:2]
+    hn = float(np.linalg.norm(horiz))
+    horiz = (horiz / hn) if hn >= 0.02 else np.array([1.0, 0.0], dtype=np.float64)
+
+    best_az = float(canonical_azimuth_deg)
+    best_score = -1.0
+    for az in candidate_azimuths:
+        ang = np.deg2rad(float(az))
+        rot_xy = np.array([
+            horiz[0] * np.cos(ang) - horiz[1] * np.sin(ang),
+            horiz[0] * np.sin(ang) + horiz[1] * np.cos(ang),
+        ])
+        eye = focus_arr + np.array([rot_xy[0] * 0.30, rot_xy[1] * 0.30, 0.17])
+        fwd = unit(focus_arr - eye)
+        right = unit(np.cross(fwd, np.array([0.0, 0.0, 1.0])))
+        up = np.cross(right, fwd)
+
+        proj_all = []
+        for pts in pose_pts:
+            rel = pts - eye
+            z = np.maximum(rel @ fwd, 0.05)
+            proj_all.append(np.column_stack(((rel @ right) / z, (rel @ up) / z)))
+
+        pair_seps = []
+        n_p = len(proj_all)
+        for i in range(n_p):
+            for j in range(i + 1, n_p):
+                pair_seps.append(float(np.mean(np.linalg.norm(proj_all[i] - proj_all[j], axis=1))))
+        if not pair_seps:
+            continue
+        d_sep = 0.55 * float(min(pair_seps)) + 0.45 * float(np.mean(pair_seps))
+        v_occ = _compute_keypoint_visibility(all_kpts, eye, fwd, right, up, scene_points)
+        score = max(v_occ, 0.05) * d_sep
+        if abs(float(az) - float(canonical_azimuth_deg)) < 1.0:
+            score *= float(canonical_bonus)
+        if score > best_score:
+            best_score = score
             best_az = float(az)
     return best_az
 
@@ -146,9 +275,20 @@ class Real2SimImagination:
         self._renderer = None
         self._surface_pts: np.ndarray = np.empty((0, 3), dtype=np.float64)
         self._surface_rgb: np.ndarray = np.empty((0, 3), dtype=np.uint8)
+        self._surface_rgba: np.ndarray = np.empty((0, 4), dtype=np.float32)
+        self._surface_span: float = 0.14
+        self._z_floor: float = 0.0
         self._bg_pts: np.ndarray = np.empty((0, 3), dtype=np.float64)
         self._bg_rgb: np.ndarray = np.empty((0, 3), dtype=np.uint8)
         self._focus_center: np.ndarray = np.zeros(3, dtype=np.float64)
+        self._scene_version: int = 0
+        self._overlay_cache: dict[tuple, np.ndarray] = {}
+        self.render_stats: dict[str, int] = {
+            "scene_builds": 0,
+            "overlay_renders": 0,
+            "overlay_cache_hits": 0,
+            "side_renders": 0,
+        }
 
         if enable_mujoco:
             try:
@@ -202,6 +342,19 @@ class Real2SimImagination:
             pts, cols = pts[idx], cols[idx]
         self._surface_pts = pts.copy()
         self._surface_rgb = cols.copy()
+        if len(pts) > 0:
+            self._surface_rgba = np.column_stack(
+                (cols.astype(np.float32) / 255.0, np.ones((len(cols), 1), dtype=np.float32))
+            )
+            self._surface_span = max(0.14, float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0))))
+            self._z_floor = float(np.quantile(pts[:, 2], 0.02)) - 0.006
+        else:
+            self._surface_rgba = np.empty((0, 4), dtype=np.float32)
+            self._surface_span = 0.14
+            self._z_floor = 0.0
+        self._scene_version += 1
+        self._overlay_cache.clear()
+        self.render_stats["scene_builds"] += 1
         if background_points is not None and background_colors is not None and len(background_points) > 0:
             bg_p = np.asarray(background_points, dtype=np.float64)
             bg_c = np.asarray(background_colors, dtype=np.uint8)
@@ -218,6 +371,15 @@ class Real2SimImagination:
             self._focus_center = np.asarray(focus_center, dtype=np.float64).reshape(3).copy()
         elif len(pts) > 0:
             self._focus_center = np.median(pts, axis=0)
+
+    @property
+    def observed_scene_points(self) -> np.ndarray:
+        """Cached foreground + background 3D scene point cloud P_t (zero duplicate reconstruction)."""
+        if len(self._surface_pts) > 0 and len(self._bg_pts) > 0:
+            return np.vstack((self._surface_pts, self._bg_pts))
+        if len(self._surface_pts) > 0:
+            return self._surface_pts
+        return self._bg_pts
 
     def _set_gripper(self, tcp_pose: np.ndarray, jaw_width_m: float) -> None:
         T = validate_pose(tcp_pose)
@@ -266,10 +428,27 @@ class Real2SimImagination:
         self._model.cam_fovy[self._cam_id] = 42.0
         self._mj.mj_forward(self._model, self._data)
 
-    def _inject_point_cloud_geoms(self, scene, pts: np.ndarray, cols: np.ndarray, radius: float, alpha: float = 1.0) -> None:
+    def _inject_point_cloud_geoms(
+        self,
+        scene,
+        pts: np.ndarray,
+        cols: np.ndarray,
+        radius: float,
+        alpha: float = 1.0,
+        *,
+        precomputed_rgba: np.ndarray | None = None,
+    ) -> None:
         mj = self._mj
         eye3 = np.eye(3, dtype=np.float64).ravel()
         size = np.array([radius, radius, radius], dtype=np.float64)
+        if precomputed_rgba is not None and len(precomputed_rgba) == len(pts):
+            for p, rgba in zip(pts, precomputed_rgba):
+                if scene.ngeom >= scene.maxgeom:
+                    break
+                g = scene.geoms[scene.ngeom]
+                mj.mjv_initGeom(g, mj.mjtGeom.mjGEOM_SPHERE, size, p, eye3, rgba)
+                scene.ngeom += 1
+            return
         for p, c in zip(pts, cols):
             if scene.ngeom >= scene.maxgeom:
                 break
@@ -290,7 +469,27 @@ class Real2SimImagination:
         alpha: float = 0.58,
         crop_center_world: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Composite 3D MuJoCo ghost gripper onto real RGB using exact calibrated camera."""
+        """Composite 3D MuJoCo ghost gripper onto real RGB using exact calibrated camera.
+
+        Results are memoized per (scene_version, rgb_id, candidate_pose, jaw, crop) so
+        Active Viewpoint azimuth changes or overlapping magnitude candidates NEVER repeat
+        expensive MuJoCo overlay/segmentation rendering.
+        """
+        cache_key = (
+            self._scene_version,
+            id(rgb),
+            tuple(np.round(np.asarray(candidate_pose, dtype=np.float64).ravel(), 4).tolist()),
+            round(float(jaw_width_m), 4),
+            tuple(np.round(np.asarray(current_pose, dtype=np.float64)[:3, 3], 4).tolist()) if current_pose is not None else None,
+            tuple(np.round(np.asarray(contact_point, dtype=np.float64), 4).tolist()) if contact_point is not None else None,
+            tuple(np.round(np.asarray(crop_center_world, dtype=np.float64), 4).tolist()) if crop_center_world is not None else None,
+            round(float(alpha), 3),
+        )
+        cached = self._overlay_cache.get(cache_key)
+        if cached is not None:
+            self.render_stats["overlay_cache_hits"] += 1
+            return cached.copy()
+        self.render_stats["overlay_renders"] += 1
         base_img = Image.fromarray(np.asarray(rgb, dtype=np.uint8)).resize(
             (self.tile_size, self.tile_size), Image.Resampling.BILINEAR
         )
@@ -348,7 +547,11 @@ class Real2SimImagination:
                 cy = int(np.clip(center_px[1], half_crop, self.tile_size - half_crop))
                 crop = img.crop((cx - half_crop, cy - half_crop, cx + half_crop, cy + half_crop))
                 img = crop.resize((self.tile_size, self.tile_size), Image.Resampling.BICUBIC)
-        return np.asarray(img, dtype=np.uint8)
+        out_arr = np.asarray(img, dtype=np.uint8)
+        if len(self._overlay_cache) > 64:
+            self._overlay_cache.clear()
+        self._overlay_cache[cache_key] = out_arr
+        return out_arr.copy()
 
     def _draw_wireframe_gripper(
         self,
@@ -388,15 +591,15 @@ class Real2SimImagination:
         contact_point: np.ndarray | None = None,
         azimuth_deg: float = 38.0,
     ) -> np.ndarray:
-        """Render the observed 3D surface cloud + candidate 3D gripper from an oblique side angle."""
+        """Render the cached observed 3D surface cloud + candidate 3D gripper from an oblique side angle."""
+        self.render_stats["side_renders"] += 1
         if self._renderer is None:
             # High-clarity 3D perspective software fallback (used when MuJoCo GL is unavailable, e.g. RoboTwin env)
             canvas = Image.new("RGB", (self.tile_size, self.tile_size), (26, 32, 36))
             pen = ImageDraw.Draw(canvas)
             focus = 0.5 * (self._focus_center + candidate_pose[:3, 3]) if len(self._surface_pts) > 0 else candidate_pose[:3, 3]
-            span = 0.14
+            span = self._surface_span
             if len(self._surface_pts) > 0:
-                span = max(span, float(np.linalg.norm(self._surface_pts.max(axis=0) - self._surface_pts.min(axis=0))))
                 span = max(span, float(np.linalg.norm(candidate_pose[:3, 3] - self._focus_center)) * 1.8)
             horiz = (source_camera.position_world - focus)[:2]
             hn = float(np.linalg.norm(horiz))
@@ -419,9 +622,9 @@ class Real2SimImagination:
                 v = int(round(self.tile_size * 0.5 - (float(np.dot(rel, up)) / z) * focal))
                 return u, v, z
 
-            # Draw clean support plane quad underneath target
+            # Draw clean support plane quad underneath target (reuses cached _z_floor)
             if len(self._surface_pts) > 0:
-                z_floor = float(np.quantile(self._surface_pts[:, 2], 0.02)) - 0.005
+                z_floor = self._z_floor + 0.001
                 cxy = self._focus_center[:2]
                 quad_w = [
                     np.array([cxy[0] - 0.16, cxy[1] - 0.16, z_floor]),
@@ -472,19 +675,25 @@ class Real2SimImagination:
             return np.asarray(canvas, dtype=np.uint8)
 
         focus = 0.5 * (self._focus_center + candidate_pose[:3, 3]) if len(self._surface_pts) > 0 else candidate_pose[:3, 3]
-        span = 0.14
+        span = self._surface_span
         if len(self._surface_pts) > 0:
-            span = max(span, float(np.linalg.norm(self._surface_pts.max(axis=0) - self._surface_pts.min(axis=0))))
             span = max(span, float(np.linalg.norm(candidate_pose[:3, 3] - self._focus_center)) * 1.8)
         self._set_gripper(candidate_pose, jaw_width_m)
         self._set_oblique_camera(source_camera.position_world, focus, span, azimuth_deg=azimuth_deg)
         self._renderer.update_scene(self._data, camera="view")
-        # Render clean observed target surface ONLY (avoid noisy scattered background spheres)
+        # Render cached observed target surface ONLY (zero recomputation of quantile/RGBA/span)
         if len(self._surface_pts) > 0:
-            self._inject_point_cloud_geoms(self._renderer.scene, self._surface_pts, self._surface_rgb, radius=0.0052, alpha=1.0)
+            self._inject_point_cloud_geoms(
+                self._renderer.scene,
+                self._surface_pts,
+                self._surface_rgb,
+                radius=0.0052,
+                alpha=1.0,
+                precomputed_rgba=self._surface_rgba,
+            )
             # Clean reference support plane underneath target for effortless height/clearance judgment
             if self._renderer.scene.ngeom < self._renderer.scene.maxgeom:
-                z_floor = float(np.quantile(self._surface_pts[:, 2], 0.02)) - 0.006
+                z_floor = self._z_floor
                 g = self._renderer.scene.geoms[self._renderer.scene.ngeom]
                 self._mj.mjv_initGeom(
                     g,

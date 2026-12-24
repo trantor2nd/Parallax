@@ -46,6 +46,7 @@ from .imagination import (
     build_grounding_choice_board,
     compose_multiview_strip,
     select_max_separation_azimuth,
+    select_optimal_board_azimuth,
 )
 from .memory import EpisodicExperienceBank, WorkingMemory
 from .perception import (
@@ -79,8 +80,8 @@ class HarnessConfig:
     use_local_zoom: bool = True
     use_working_memory: bool = True
     record_long_term_memory: bool = False
-    use_active_viewpoint: bool = False
-    active_margin_low: float = 0.30
+    use_active_viewpoint: bool = True
+    active_margin_low: float = 0.26
     use_active_grounding: bool = True
     use_cot_grounding: bool = True
     use_wrist_place_align: bool = False
@@ -91,10 +92,10 @@ class HarnessConfig:
     use_physical_wrist_inspect: bool = True
     max_active_inspects_per_episode: int = 2
     use_adaptive_early_stop: bool = True
-    early_stop_margin_high: float = 1.10
+    early_stop_margin_high: float = 0.50
     tile_size: int = 224
     max_skills: int = 12
-    max_refine_iters: int = 1
+    max_refine_iters: int = 2
     osc_steps_per_coarse: int = 16
     osc_steps_per_fine: int = 12
     save_boards: bool = True
@@ -646,10 +647,39 @@ class VisualChoiceHarness:
         return False
 
     @staticmethod
-    def _format_spatial_hint(frame: SensorFrame, proposals: Sequence, wmem: WorkingMemory | None = None) -> str:
+    def _needs_memory_grounding(instruction: str) -> bool:
+        """True only for episodic/hidden-state instructions where prior-turn memory resolves ambiguity."""
+        s = str(instruction or "").lower()
+        return any(
+            kw in s
+            for kw in (
+                "put back",
+                "return",
+                "original",
+                "swap",
+                "uncover",
+                "covered",
+                "hidden",
+                "remember",
+                "until ",
+                "different orientations",
+                "empty slot",
+                "initial position",
+            )
+        )
+
+    @staticmethod
+    def _format_spatial_hint(
+        frame: SensorFrame,
+        proposals: Sequence,
+        wmem: WorkingMemory | None = None,
+        *,
+        include_memory: bool = True,
+    ) -> str:
         """Build a compact, strictly zero-leakage 3D RGB-D pairwise distance, elevation & memory summary."""
         if len(proposals) < 2:
             return ""
+        use_mem = bool(include_memory and wmem is not None)
         cam_axes = frame.primary.camera.axes_world
         r_ax = cam_axes[:2, 0].astype(np.float64)
         r_ax = r_ax / max(float(np.linalg.norm(r_ax)), 1e-6)
@@ -675,9 +705,9 @@ class VisualChoiceHarness:
             )
             near_str = ", ".join(f"{lab}:{d:.0f}cm" for d, lab in dists[:3])
             elev_str = f"+{elev_cm:.0f}cm" if elev_cm >= 3.0 else "table"
-            mem_tag = wmem.annotate_candidate_memory(c) if wmem is not None else ""
+            mem_tag = wmem.annotate_candidate_memory(c) if use_mem else ""
             lines.append(f"  {p.label} ({elev_str}, R={rcm:+.0f}cm, Back={fcm:+.0f}cm) nearest=[{near_str}]{mem_tag}")
-        if wmem is not None:
+        if use_mem and wmem is not None:
             footer = wmem.build_grounding_memory_footer()
             if footer:
                 lines.append(footer)
@@ -759,44 +789,55 @@ class VisualChoiceHarness:
         if self.cfg.mode == "direct_6dof":
             return proposals[0]
 
-        def _build_contact_board(azimuth_deg: float = 38.0) -> Image.Image:
-            rendered: list[RenderedOption] = []
-            for idx, prop in enumerate(proposals):
-                lab = LABELS[idx]
-                ov = imagine.render_ghost_overlay(
-                    frame.primary.rgb,
-                    frame.primary.camera,
-                    prop.pose,
-                    max(frame.jaw_width_m, 0.055),
-                    current_pose=frame.tcp_pose,
-                    contact_point=prop.contact,
-                    crop_center_world=surface.center if self.cfg.use_local_zoom else None,
-                )
-                side = (
+        valid_ids = [LABELS[idx] for idx in range(len(proposals))]
+        use_side_contact = self.cfg.mode == "real2sim_3d" and self.cfg.use_imagination_side
+        scene_pts_occ = imagine.observed_scene_points
+        init_az = (
+            select_optimal_board_azimuth(
+                [p.pose for p in proposals],
+                frame.primary.camera.position_world,
+                surface.center,
+                jaw_width_m=max(frame.jaw_width_m, 0.055),
+                scene_points=scene_pts_occ,
+            )
+            if (self.cfg.use_active_viewpoint and use_side_contact)
+            else 38.0
+        )
+        # Render real-camera ghost overlays ONCE (invariant to oblique azimuth)
+        contact_overlays = [
+            imagine.render_ghost_overlay(
+                frame.primary.rgb,
+                frame.primary.camera,
+                prop.pose,
+                max(frame.jaw_width_m, 0.055),
+                current_pose=frame.tcp_pose,
+                contact_point=prop.contact,
+                crop_center_world=surface.center if self.cfg.use_local_zoom else None,
+            )
+            for prop in proposals
+        ]
+        rendered_pass1 = [
+            RenderedOption(
+                label=LABELS[idx],
+                subtitle=f"Contact mode: {prop.mode}",
+                overlay_rgb=contact_overlays[idx],
+                imagined_rgb=(
                     imagine.render_imagined_side_view(
                         frame.primary.camera,
                         prop.pose,
                         max(frame.jaw_width_m, 0.055),
                         contact_point=prop.contact,
-                        azimuth_deg=azimuth_deg,
+                        azimuth_deg=init_az,
                     )
-                    if (self.cfg.mode == "real2sim_3d" and self.cfg.use_imagination_side)
+                    if use_side_contact
                     else None
-                )
-                rendered.append(
-                    RenderedOption(
-                        label=lab,
-                        subtitle=f"Contact mode: {prop.mode}",
-                        overlay_rgb=ov,
-                        imagined_rgb=side,
-                    )
-                )
-            return imagine.build_choice_board(
-                frame, rendered, title=f"Select 6-DoF contact: {subgoal}", include_wrist=self.cfg.use_wrist_camera
+                ),
             )
-
-        valid_ids = [LABELS[idx] for idx in range(len(proposals))]
-        board = _build_contact_board(azimuth_deg=38.0)
+            for idx, prop in enumerate(proposals)
+        ]
+        board = imagine.build_choice_board(
+            frame, rendered_pass1, title=f"Select 6-DoF contact: {subgoal}", include_wrist=self.cfg.use_wrist_camera
+        )
         self._save_board(board, "contact")
         choice, margin, ranked = self._choose_with_margin(
             "contact", board, instruction, subgoal, valid_ids, use_icl=self.cfg.use_visual_icl,
@@ -804,11 +845,11 @@ class VisualChoiceHarness:
         )
         report.vlm_calls += 1
 
-        # Uncertainty-Driven Active Counterfactual Viewpoint Re-Rendering when top-2 choices are ambiguous
+        # Tier-2 Uncertainty-Driven Active Counterfactual Viewpoint Re-Rendering (Top-2 ONLY,
+        # ZERO duplicate overlay/3D-scene modeling, use_icl=False to prevent viewpoint shift!)
         if (
             self.cfg.use_active_viewpoint
-            and self.cfg.mode == "real2sim_3d"
-            and self.cfg.use_imagination_side
+            and use_side_contact
             and margin < self.cfg.active_margin_low
             and len(ranked) >= 2
         ):
@@ -820,20 +861,46 @@ class VisualChoiceHarness:
                 frame.primary.camera.position_world,
                 surface.center,
                 jaw_width_m=max(frame.jaw_width_m, 0.055),
+                default_azimuth_deg=init_az,
+                scene_points=scene_pts_occ,
             )
-            board2 = _build_contact_board(azimuth_deg=best_az)
+            top2_indices = (i1, i2)
+            top2_ids = [valid_ids[i1], valid_ids[i2]]
+            top2_opts = [
+                RenderedOption(
+                    label=valid_ids[k],
+                    subtitle=f"Contact mode: {proposals[k].mode} (az {best_az:+.0f}°)",
+                    overlay_rgb=contact_overlays[k],  # Reused verbatim — zero duplicate overlay render
+                    imagined_rgb=imagine.render_imagined_side_view(
+                        frame.primary.camera,
+                        proposals[k].pose,
+                        max(frame.jaw_width_m, 0.055),
+                        contact_point=proposals[k].contact,
+                        azimuth_deg=best_az,
+                    ),
+                )
+                for k in top2_indices
+            ]
+            board2 = imagine.build_choice_board(
+                frame,
+                top2_opts,
+                title=f"Active View Disambiguation ({best_az:+.0f}°): {subgoal}",
+                include_wrist=self.cfg.use_wrist_camera,
+            )
             self._save_board(board2, "contact_active_view")
             choice2, margin2, _ = self._choose_with_margin(
-                "contact", board2, instruction, subgoal, valid_ids, use_icl=self.cfg.use_visual_icl,
+                "contact", board2, instruction, subgoal, top2_ids, use_icl=False,
                 grasp_mode=proposals[0].mode,
             )
             report.vlm_calls += 1
-            if margin2 > margin:
+            if margin2 >= max(margin + 0.50, 0.75):
                 choice = choice2
             report.trace.append({
                 "stage": "contact",
                 "active_view": {
+                    "init_azimuth_deg": round(init_az, 1),
                     "azimuth_deg": round(best_az, 1),
+                    "top2_ids": top2_ids,
                     "margin_before": round(margin, 3),
                     "margin_after": round(margin2, 3),
                     "choice_before": ranked[0][0],
@@ -901,54 +968,72 @@ class VisualChoiceHarness:
             )
             valid_ids = [c.label for c in dir_cands]
 
-            def _build_dir_board(azimuth_deg: float = 38.0) -> Image.Image:
-                if self.cfg.mode == "pivot_2d":
-                    return render_2d_pivot_board(frame, dir_cands, title=subgoal)
-                use_side = self.cfg.mode == "real2sim_3d" and self.cfg.use_imagination_side
-                rendered = [
-                    RenderedOption(
-                        label=c.label,
-                        subtitle=c.description,
-                        overlay_rgb=imagine.render_ghost_overlay(
-                            frame.primary.rgb,
-                            frame.primary.camera,
-                            c.target_pose,
-                            frame.jaw_width_m,
-                            current_pose=frame.tcp_pose,
-                            contact_point=contact_point,
-                            crop_center_world=contact_point if self.cfg.use_local_zoom else None,
-                        ),
-                        imagined_rgb=(
-                            imagine.render_imagined_side_view(
-                                frame.primary.camera,
-                                c.target_pose,
-                                frame.jaw_width_m,
-                                contact_point=contact_point,
-                                azimuth_deg=azimuth_deg,
-                            )
-                            if use_side
-                            else None
-                        ),
-                    )
-                    for c in dir_cands
-                ]
-                return imagine.build_choice_board(
-                    frame, rendered, title=f"Direction (iter {it + 1}): {subgoal}", include_wrist=self.cfg.use_wrist_camera
+            use_side_dir = self.cfg.mode == "real2sim_3d" and self.cfg.use_imagination_side
+            scene_pts_occ = imagine.observed_scene_points
+            move_poses = [c.target_pose for c in dir_cands if not c.is_stay]
+            init_az = (
+                select_optimal_board_azimuth(
+                    move_poses,
+                    frame.primary.camera.position_world,
+                    contact_point,
+                    jaw_width_m=frame.jaw_width_m,
+                    scene_points=scene_pts_occ,
                 )
-
-            board = _build_dir_board(azimuth_deg=38.0)
+                if (self.cfg.use_active_viewpoint and use_side_dir and len(move_poses) >= 2)
+                else 38.0
+            )
+            dir_overlays: dict[str, np.ndarray] = {}
+            if self.cfg.mode == "pivot_2d":
+                board = render_2d_pivot_board(frame, dir_cands, title=subgoal)
+            else:
+                rendered_dir = []
+                for c in dir_cands:
+                    ov = imagine.render_ghost_overlay(
+                        frame.primary.rgb,
+                        frame.primary.camera,
+                        c.target_pose,
+                        frame.jaw_width_m,
+                        current_pose=frame.tcp_pose,
+                        contact_point=contact_point,
+                        crop_center_world=contact_point if self.cfg.use_local_zoom else None,
+                    )
+                    dir_overlays[c.label] = ov
+                    rendered_dir.append(
+                        RenderedOption(
+                            label=c.label,
+                            subtitle=c.description,
+                            overlay_rgb=ov,
+                            imagined_rgb=(
+                                imagine.render_imagined_side_view(
+                                    frame.primary.camera,
+                                    c.target_pose,
+                                    frame.jaw_width_m,
+                                    contact_point=contact_point,
+                                    azimuth_deg=init_az,
+                                )
+                                if use_side_dir
+                                else None
+                            ),
+                        )
+                    )
+                board = imagine.build_choice_board(
+                    frame, rendered_dir, title=f"Direction (iter {it + 1}): {subgoal}", include_wrist=self.cfg.use_wrist_camera
+                )
             self._save_board(board, f"dir_it{it}")
             dir_choice, dir_margin, dir_ranked = self._choose_with_margin(
                 "direction", board, instruction, subgoal, valid_ids, use_icl=self.cfg.use_visual_icl
             )
             report.vlm_calls += 1
 
-            # Uncertainty-Driven Active Counterfactual Viewpoint Re-Rendering when top-2 direction logits are close
+            # Tier-2 Uncertainty-Driven Active Counterfactual Viewpoint Re-Rendering:
+            # Render ONLY top-2 competing options from complementary front-hemisphere azimuth,
+            # reusing cached overlays verbatim (0 duplicate overlays, 2 side renders instead of 6,
+            # use_icl=False to avoid canonical 38° ICL mismatch!).
             active_info: dict[str, Any] | None = None
+            active_az = init_az
             if (
                 self.cfg.use_active_viewpoint
-                and self.cfg.mode == "real2sim_3d"
-                and self.cfg.use_imagination_side
+                and use_side_dir
                 and dir_margin < self.cfg.active_margin_low
                 and len(dir_ranked) >= 2
             ):
@@ -960,19 +1045,46 @@ class VisualChoiceHarness:
                     frame.primary.camera.position_world,
                     contact_point,
                     jaw_width_m=frame.jaw_width_m,
+                    default_azimuth_deg=init_az,
+                    scene_points=scene_pts_occ,
                 )
-                board2 = _build_dir_board(azimuth_deg=best_az)
+                top2_cands = (c1, c2)
+                top2_ids = [c1.label, c2.label]
+                top2_opts = [
+                    RenderedOption(
+                        label=c.label,
+                        subtitle=f"{c.description} (az {best_az:+.0f}°)",
+                        overlay_rgb=dir_overlays[c.label],  # Reused verbatim — zero duplicate overlay render
+                        imagined_rgb=imagine.render_imagined_side_view(
+                            frame.primary.camera,
+                            c.target_pose,
+                            frame.jaw_width_m,
+                            contact_point=contact_point,
+                            azimuth_deg=best_az,
+                        ),
+                    )
+                    for c in top2_cands
+                ]
+                board2 = imagine.build_choice_board(
+                    frame,
+                    top2_opts,
+                    title=f"Active View Disambiguation ({best_az:+.0f}°): {subgoal}",
+                    include_wrist=self.cfg.use_wrist_camera,
+                )
                 self._save_board(board2, f"dir_it{it}_active_view")
                 dir_choice2, dir_margin2, _ = self._choose_with_margin(
-                    "direction", board2, instruction, subgoal, valid_ids, use_icl=self.cfg.use_visual_icl
+                    "direction", board2, instruction, subgoal, top2_ids, use_icl=False
                 )
                 report.vlm_calls += 1
                 prev_choice = dir_choice
-                if dir_margin2 > dir_margin:
+                if dir_margin2 >= max(dir_margin + 0.50, 0.75):
                     dir_choice = dir_choice2
                     dir_margin = dir_margin2
+                    active_az = best_az
                 active_info = {
+                    "init_azimuth_deg": round(init_az, 1),
                     "azimuth_deg": round(best_az, 1),
+                    "top2_ids": top2_ids,
                     "margin_before": round(float(dir_ranked[0][1] - dir_ranked[1][1]), 3),
                     "margin_after": round(dir_margin2, 3),
                     "choice_before": prev_choice,
@@ -984,7 +1096,7 @@ class VisualChoiceHarness:
             # preference (margin < 0.65, i.e. < 2:1 odds over runner-up) and the picked option
             # drifts > 10 mm off the calibrated 3D RGB-D nominal ray, trust the nominal ray
             # rather than taking a noisy sideways jump.
-            if (not chosen_dir.is_stay) and np.isfinite(dir_margin) and dir_margin < 0.65:
+            if (not chosen_dir.is_stay) and np.isfinite(dir_margin) and dir_margin < 1.25:
                 move_cands = [c for c in dir_cands if not c.is_stay]
                 if move_cands:
                     nom_cand = min(
@@ -993,7 +1105,8 @@ class VisualChoiceHarness:
                     )
                     err_ch = float(np.linalg.norm(chosen_dir.target_pose[:3, 3] - shifted_goal[:3, 3]))
                     err_nom = float(np.linalg.norm(nom_cand.target_pose[:3, 3] - shifted_goal[:3, 3]))
-                    if err_ch > err_nom + 0.010:
+                    drift_tol = 0.010 if dir_margin < 0.65 else 0.022
+                    if err_ch > err_nom + drift_tol:
                         chosen_dir = nom_cand
             if chosen_dir.is_stay:
                 tr_entry: dict[str, Any] = {"iter": it, "dir_choice": "S", "status": "converged"}
@@ -1020,7 +1133,7 @@ class VisualChoiceHarness:
                         m_board = render_2d_pivot_board(frame, mag_cands, title=f"Step size: {subgoal}")
                     else:
                         use_side = self.cfg.mode == "real2sim_3d" and self.cfg.use_imagination_side
-                        mag_az = active_info["azimuth_deg"] if active_info is not None else 38.0
+                        mag_az = active_az
                         m_rendered = [
                             RenderedOption(
                                 label=c.label,
@@ -1084,10 +1197,10 @@ class VisualChoiceHarness:
             post_rem = float(np.linalg.norm((nominal_goal[:3, 3] + integral_offset) - frame.tcp_pose[:3, 3]))
             early_stop = (
                 self.cfg.use_adaptive_early_stop
-                and np.isfinite(dir_margin)
-                and dir_margin >= self.cfg.early_stop_margin_high
-                and (not np.isfinite(mag_margin) or mag_margin >= self.cfg.early_stop_margin_high)
-                and post_rem < 0.030
+                and (
+                    (np.isfinite(dir_margin) and dir_margin >= self.cfg.early_stop_margin_high and post_rem < 0.036)
+                    or (post_rem < 0.026)
+                )
             )
             tr_step: dict[str, Any] = {
                 "iter": it,
@@ -1704,7 +1817,10 @@ class VisualChoiceHarness:
                                     )
                                     report.vlm_calls += 1
                                 spatial_hint = self._format_spatial_hint(
-                                    frame, obj_props, wmem=wmem if self.cfg.use_working_memory else None
+                                    frame,
+                                    obj_props,
+                                    wmem=wmem if self.cfg.use_working_memory else None,
+                                    include_memory=self._needs_memory_grounding(instruction),
                                 )
                                 try:
                                     cot_res = self.vlm.ground_and_reason(
@@ -1762,6 +1878,20 @@ class VisualChoiceHarness:
                                         and float(p_log.center[2] - p_log.support_z) > 0.04
                                     ):
                                         g_pick = logit_pick
+                                # 3D fixture-size sanity guard: when calibrated logit strongly predicts 'N'
+                                # (margin >= 2.0) on grasp, never let CoT pick a giant fixture cluster (> 24 cm)
+                                # as a small movable object (e.g. picking a 37 cm caddy instead of a book).
+                                if (
+                                    op == "grasp"
+                                    and logit_pick == "N"
+                                    and g_pick != "N"
+                                    and np.isfinite(g_margin)
+                                    and g_margin >= 2.0
+                                    and not any(kw in sub_grasp_lc for kw in ("drawer", "door", "cabinet", "rack", "caddy", "microwave", "stove"))
+                                ):
+                                    p_cot_fix = next((p for p in obj_props if p.label == g_pick), None)
+                                    if p_cot_fix is not None and float(getattr(p_cot_fix, "xy_span", 0.0)) > 0.24:
+                                        g_pick = "N"
                                 disagree = (
                                     op == "grasp"
                                     and bool(logit_pick)
@@ -2010,7 +2140,7 @@ class VisualChoiceHarness:
                         rel_to_goal = chosen.pose[:3, 3] - frame.tcp_pose[:3, 3]
                         axial_rem = float(np.dot(rel_to_goal, approach_dir))
                         lat_err = float(np.linalg.norm(rel_to_goal - axial_rem * approach_dir))
-                        extra_seat = 0.008 if op == "rotate" else (0.014 if op == "pull" else 0.0)
+                        extra_seat = 0.012 if op == "rotate" else (0.014 if op == "pull" else 0.0)
                         if 0.004 < (axial_rem + extra_seat) < 0.075 and lat_err < 0.055:
                             seat_pose = frame.tcp_pose.copy()
                             seat_pose[:3, 3] = seat_pose[:3, 3] + approach_dir * min(axial_rem + extra_seat, 0.062)
@@ -2164,7 +2294,29 @@ class VisualChoiceHarness:
                                 })
 
                         elif op == "rotate":
-                            # Direction-aware rotary twist (3 x 45 deg = 135 deg around world +Z)
+                            # Zero-leakage proprioceptive knob-grasp check: if jaws closed completely empty
+                            # on thin air, retry closer contact instead of twisting empty air and marking done!
+                            knob_gripped = (not adapter.limits.has_physical_jaw_feedback) or (
+                                frame.jaw_width_m > min_hold_jaw
+                            )
+                            if not knob_gripped:
+                                self._failed_contacts.append(chosen.contact.copy())
+                                wmem.record_failed_contact(chosen.contact)
+                                frame = adapter.set_gripper(False, steps=8)
+                                back = frame.tcp_pose.copy()
+                                back[2, 3] = min(back[2, 3] + 0.10, adapter.limits.xyz_max[2] - 0.02)
+                                frame = self._safe_transit(adapter, back, max_segment_m=0.12, vel_scale=0.90)
+                                wmem.record_skill_outcome(
+                                    op=op, arm=active_arm, subgoal=subgoal, succeeded=False,
+                                    jaw_mm=frame.jaw_width_m * 1000.0,
+                                    note="empty_knob_grasp_retry", step_count=adapter.step_count,
+                                )
+                                history.append({
+                                    "skill": op, "subgoal": subgoal, "succeeded": False,
+                                    "observation": "Gripper closed empty beside knob; retrying closer contact.",
+                                })
+                                continue
+                            # Direction-aware rotary twist (3 x 48 deg = 144 deg around world +Z)
                             rot_dir_raw = str(plan.get("direction") or "").strip().lower()
                             text_lc = f"{subgoal} {instruction}".lower()
                             is_cw = (rot_dir_raw == "cw") or (
@@ -2437,12 +2589,15 @@ class VisualChoiceHarness:
                                 surface, frame.primary.camera.position_world, base_xyz
                             )
                             cav_z = float(np.clip(
-                                surface.support_z + 0.068,
+                                surface.support_z + max(0.082, tcp_to_bottom_z + 0.022),
                                 adapter.limits.xyz_min[2] + 0.04,
                                 adapter.limits.xyz_max[2] - 0.04,
                             ))
                             entry_xy = surface.center[:2] + out_dir * 0.21
                             drop_xy = surface.center[:2] + out_dir * 0.025
+                            if float(np.linalg.norm(frame.tcp_pose[:2, 3] - entry_xy)) > 0.14:
+                                clear_z = min(max(float(frame.tcp_pose[2, 3]), float(surface.high[2]) + 0.05), adapter.limits.xyz_max[2] - 0.02)
+                                frame = self._safe_transit(adapter, make_pose(R_hold, np.array([entry_xy[0], entry_xy[1], clear_z])), max_segment_m=0.10, vel_scale=0.65)
                             hover_pose = make_pose(R_hold, np.array([entry_xy[0], entry_xy[1], cav_z]))
                             drop_pose = make_pose(R_hold, np.array([drop_xy[0], drop_xy[1], cav_z]))
                             drop_z = cav_z
@@ -2805,23 +2960,25 @@ class VisualChoiceHarness:
                                         if "front of" in push_sub_lc:
                                             front_off = float(np.clip(0.5 * float(d_prop.xy_span) + 0.08, 0.10, 0.18))
                                             dest_center_xy = dest_center_xy - cam_f_xy * front_off
+                                behind_off = 0.50 * float(surface.xy_span) + 0.018
                                 if dest_center_xy is not None:
                                     push_vec = dest_center_xy - surface.center[:2]
                                     dist = float(np.linalg.norm(push_vec))
                                     push_dir = unit(np.array([push_vec[0], push_vec[1], 0.0])) if dist > 0.02 else np.array([1.0, 0.0, 0.0])
-                                    travel = min(max(dist + 0.075, 0.22), 0.45)
+                                    # Account for behind_off so the pushed object's CENTER reaches dest_center_xy
+                                    travel = min(max(dist + behind_off + 0.025, 0.24), 0.48)
                                 else:
                                     out_xy = self._estimate_horizontal_face_normal(
                                         surface, frame.primary.camera.position_world, base_xyz
                                     )
                                     push_dir = np.array([-out_xy[0], -out_xy[1], 0.0], dtype=np.float64)
-                                    travel = 0.22
+                                    travel = 0.24
                                 # Orient closed fingers perpendicular to push_dir (wide bumper face) with safe
                                 # fingertip clearance above the table (grip_site sits ~1.5 cm above finger tips!).
                                 perp_push = np.array([-push_dir[1], push_dir[0], 0.0], dtype=np.float64)
                                 R_push = gripper_frame(np.array([0.0, 0.0, -1.0]), perp_push)
-                                behind = surface.center - push_dir * (0.50 * surface.xy_span + 0.018)
-                                behind[2] = max(float(surface.support_z) + 0.011, float(surface.center[2]) - 0.004)
+                                behind = surface.center - push_dir * behind_off
+                                behind[2] = max(float(surface.support_z) + 0.014, float(surface.center[2]) - 0.004)
                             pre_behind = make_pose(R_push, behind + np.array([0.0, 0.0, 0.10]))
                             start_push = make_pose(R_push, behind)
                             end_push = make_pose(R_push, behind + push_dir * travel)
