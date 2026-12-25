@@ -222,6 +222,8 @@ class VisualChoiceHarness:
         aux_after = compose_multiview_strip(frame, tile_size=self.cfg.tile_size) if self.cfg.use_wrist_camera else None
         reported_jaw = float(jaw_width_m) if getattr(self, "_has_physical_jaw_feedback", True) else -1.0
         active_wmem = getattr(self, "_active_wmem", None)
+        needs_mem = self._needs_memory_grounding(instruction)
+        suppress_completed_text = (not needs_mem) and bool(re.search(r"\bboth\b", str(instruction or "").lower()))
         init_rgb = (
             getattr(self, "_active_init_rgb", None)
             if (self.cfg.use_working_memory and active_wmem is not None and len(active_wmem.action_log) >= 1)
@@ -229,7 +231,7 @@ class VisualChoiceHarness:
         )
         mem_summary = (
             active_wmem.build_verifier_memory_summary()
-            if (self.cfg.use_working_memory and active_wmem is not None)
+            if (self.cfg.use_working_memory and active_wmem is not None and (not suppress_completed_text))
             else None
         )
         try:
@@ -1385,7 +1387,11 @@ class VisualChoiceHarness:
                             else {"currently_holding_object": holding, "jaw_width_mm": round(frame.jaw_width_m * 1000.0, 1)}
                         )
                         plan_hist = list(history)[-6:] + [state_entry]
-                    kf_arg = keyframe_turns if (self.cfg.use_keyframe_multiturn and keyframe_turns) else None
+                    kf_arg = (
+                        keyframe_turns
+                        if (self.cfg.use_keyframe_multiturn and keyframe_turns and self._needs_memory_grounding(instruction))
+                        else None
+                    )
                     try:
                         plan = self.vlm.plan_and_ground(
                             instruction,
@@ -1528,14 +1534,19 @@ class VisualChoiceHarness:
                             and bool(wmem.subgoals)
                             and (not has_pending_ledger)
                         )
+                        zero_skills_unfinished = (
+                            len(report.completed_skills) == 0
+                            and adapter.step_count < adapter.max_steps - 120
+                        )
                         has_pending = (
                             still_holding_unfinished
+                            or zero_skills_unfinished
                             or has_pending_ledger
                             or (min_prog_reason is not None)
                             or (last_verify_incomplete and not (all_ledger_done and done_override_count >= 1))
                         )
                         max_done_overrides = (
-                            3 if min_prog_reason is not None else (2 if (still_holding_unfinished or last_verify_incomplete) else 1)
+                            3 if min_prog_reason is not None else (2 if (still_holding_unfinished or zero_skills_unfinished or last_verify_incomplete) else 1)
                         )
                         if (
                             has_pending
@@ -1549,10 +1560,14 @@ class VisualChoiceHarness:
                                 "You are STILL HOLDING an object — place/insert it cleanly before returning 'done'!"
                                 if still_holding_unfinished
                                 else (
-                                    min_prog_reason
-                                    or "; ".join(s.description for s in wmem.pending_subgoals()[:3])
-                                    or last_verify_obs
-                                    or "verifier flagged unfinished requirement"
+                                    "ZERO manipulation skills have succeeded yet — do NOT return 'done'; locate and manipulate the target object!"
+                                    if zero_skills_unfinished
+                                    else (
+                                        min_prog_reason
+                                        or "; ".join(s.description for s in wmem.pending_subgoals()[:3])
+                                        or last_verify_obs
+                                        or "verifier flagged unfinished requirement"
+                                    )
                                 )
                             )
                             wmem.action_log.append({
@@ -2140,7 +2155,7 @@ class VisualChoiceHarness:
                         rel_to_goal = chosen.pose[:3, 3] - frame.tcp_pose[:3, 3]
                         axial_rem = float(np.dot(rel_to_goal, approach_dir))
                         lat_err = float(np.linalg.norm(rel_to_goal - axial_rem * approach_dir))
-                        extra_seat = 0.012 if op == "rotate" else (0.014 if op == "pull" else 0.0)
+                        extra_seat = 0.014 if op == "pull" else 0.0
                         if 0.004 < (axial_rem + extra_seat) < 0.075 and lat_err < 0.055:
                             seat_pose = frame.tcp_pose.copy()
                             seat_pose[:3, 3] = seat_pose[:3, 3] + approach_dir * min(axial_rem + extra_seat, 0.062)
@@ -2294,10 +2309,10 @@ class VisualChoiceHarness:
                                 })
 
                         elif op == "rotate":
-                            # Zero-leakage proprioceptive knob-grasp check: if jaws closed completely empty
-                            # on thin air, retry closer contact instead of twisting empty air and marking done!
+                            # Zero-leakage proprioceptive knob-grasp check: only retry when jaws closed
+                            # completely flush on thin air (< 0.8 mm); narrow rotary tabs can pinch ~1-2 mm.
                             knob_gripped = (not adapter.limits.has_physical_jaw_feedback) or (
-                                frame.jaw_width_m > min_hold_jaw
+                                frame.jaw_width_m > min(min_hold_jaw, 0.0008)
                             )
                             if not knob_gripped:
                                 self._failed_contacts.append(chosen.contact.copy())
@@ -2584,22 +2599,28 @@ class VisualChoiceHarness:
                         held_hang_z = float(np.clip(0.50 * float(np.max(held_span)), 0.04, 0.11))
                         if is_side_cavity:
                             # Side-opening cavity (e.g., microwave): align outside observed front opening normal
-                            # at low cavity height so Panda wrist clears the microwave roof overhang cleanly!
+                            # with a ~28 deg forward wrist tilt so Panda wrist clears the roof overhang cleanly!
                             out_dir = self._estimate_horizontal_face_normal(
                                 surface, frame.primary.camera.position_world, base_xyz
                             )
+                            out_dir3 = np.array([out_dir[0], out_dir[1], 0.0], dtype=np.float64)
+                            perp_cav = np.array([-out_dir[1], out_dir[0], 0.0], dtype=np.float64)
+                            R_cav = gripper_frame(
+                                unit(-0.47 * out_dir3 + 0.88 * np.array([0.0, 0.0, -1.0], dtype=np.float64)),
+                                perp_cav,
+                            )
                             cav_z = float(np.clip(
-                                surface.support_z + max(0.082, tcp_to_bottom_z + 0.022),
+                                surface.support_z + max(0.068, tcp_to_bottom_z + 0.016),
                                 adapter.limits.xyz_min[2] + 0.04,
                                 adapter.limits.xyz_max[2] - 0.04,
                             ))
-                            entry_xy = surface.center[:2] + out_dir * 0.21
-                            drop_xy = surface.center[:2] + out_dir * 0.025
+                            entry_xy = surface.center[:2] + out_dir * 0.20
+                            drop_xy = surface.center[:2].copy()
                             if float(np.linalg.norm(frame.tcp_pose[:2, 3] - entry_xy)) > 0.14:
                                 clear_z = min(max(float(frame.tcp_pose[2, 3]), float(surface.high[2]) + 0.05), adapter.limits.xyz_max[2] - 0.02)
-                                frame = self._safe_transit(adapter, make_pose(R_hold, np.array([entry_xy[0], entry_xy[1], clear_z])), max_segment_m=0.10, vel_scale=0.65)
-                            hover_pose = make_pose(R_hold, np.array([entry_xy[0], entry_xy[1], cav_z]))
-                            drop_pose = make_pose(R_hold, np.array([drop_xy[0], drop_xy[1], cav_z]))
+                                frame = self._safe_transit(adapter, make_pose(R_cav, np.array([entry_xy[0], entry_xy[1], clear_z])), max_segment_m=0.10, vel_scale=0.65)
+                            hover_pose = make_pose(R_cav, np.array([entry_xy[0], entry_xy[1], cav_z]))
+                            drop_pose = make_pose(R_cav, np.array([drop_xy[0], drop_xy[1], cav_z]))
                             drop_z = cav_z
                             frame = self._safe_transit(adapter, hover_pose, max_segment_m=0.10, vel_scale=0.65)
                             frame = self._safe_transit(adapter, drop_pose, max_segment_m=0.07, vel_scale=0.55)
@@ -2723,7 +2744,7 @@ class VisualChoiceHarness:
                             xy_err = float(np.linalg.norm(frame.tcp_pose[:2, 3] - drop_pose[:2, 3]))
                             dz_rem = float(frame.tcp_pose[2, 3] - drop_z)
                         # Release safety guard: abort release instead of dropping in mid-air / far off destination
-                        max_rel_xy = 0.16 if is_place_retry else (0.145 if is_side_cavity else dest_rel_xy)
+                        max_rel_xy = 0.165 if (is_place_retry or is_side_cavity) else dest_rel_xy
                         max_rel_dz = 0.14 if is_place_retry else 0.095
                         if xy_err > max_rel_xy or dz_rem > max_rel_dz:
                             place_abort_streak[active_arm] = place_abort_streak.get(active_arm, 0) + 1
@@ -2822,9 +2843,14 @@ class VisualChoiceHarness:
                             (not is_close_articulated)
                             and any(kw in push_sub_lc for kw in ("press ", "button", "click "))
                         )
+                        is_lateral_push_phrase = any(
+                            kw in push_sub_lc
+                            for kw in (" to ", " toward", " into ", " onto ", " front of", " beside", " next to", " slide ")
+                        )
                         is_vertical_press = is_button_press or (
                             (dest_item is None)
                             and (not is_close_articulated)
+                            and (not is_lateral_push_phrase)
                             and (float(surface.dominant_normal[2]) > 0.70)
                         )
                         press_reached = False
